@@ -1,0 +1,14 @@
+node_modules/
+out/
+dist/
+*.log
+.DS_Store
+.env*
+# Never commit personal data
+*.db
+*.db-wal
+*.db-shm
+*.asistoo-backup
+asistoo-export-*.json
+# Voices to compare, not part of the app
+voice-samples/

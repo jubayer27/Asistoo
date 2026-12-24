@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parseEnquiry } from '@shared/enquiry'
-import { fillTemplate, findGaps, splitAddresses, splitQuoted } from '@shared/mail'
+import { fillTemplate, findGaps, splitAddresses, splitQuoted, unsigned } from '@shared/mail'
 import { openApp, type Db } from '../src/main/db/open'
 import type { Ai } from '../src/main/services/ai'
 import { Crm } from '../src/main/services/crm'
@@ -144,4 +144,11 @@ describe('tasks and notes from email', () => {
     m.add(p.acc, 'inbox', letter(2, -0.01, { threadKey: 't1' }) as any, false); expect(m.unsorted(5).map((x) => x.look)).toEqual([true]); m.setSetting('mail_tasks', 'off'); expect(m.unsorted(5)).toEqual([]); db.close()
   })
   it('only takes a day that fits the email', () => { expect([['2026-12-23', 'by 23 December'], ['2026-12-22', 'tomorrow'], ['2026-12-20', 'by 20 December'], ['2026-12-30', 'soon'], ['2026-02-31', '31'], ['x', ''], ['2024-12-23', 'Send it by 23 December, please'], ['', 'It is due tomorrow. Thanks'], ['', 'book the room before Friday.'], ['', 'by the 5th of January 2027'], ['', 'by Monday. Or before 3 January']].map(([d, t]) => readDue(d!, t!, '2026-12-21'))).toEqual(['2026-12-23', '2026-12-22', null, null, null, null, '2026-12-23', '2026-12-22', '2026-12-25', '2027-01-05', null]) })
+})
+
+describe('the end of an email', () => {
+  const sign = 'Best regards,\nSam Sample'
+  it.each([['Hi Emma,\n\nMonday is fine.\n\nBest,\n\nSam Sample', 'Hi Emma,\n\nMonday is fine.'], ['Monday is fine.\n\nBest,\nSam', 'Monday is fine.'], ['Monday is fine.\n\nKind regards,', 'Monday is fine.'], ['Monday is fine.\n\nThanks,\nSam', 'Monday is fine.'], ['Monday is fine.\n\nWarm regards,\n[Your name]', 'Monday is fine.'], ['ঠিক আছে।\n\nধন্যবাদ,\nSam', 'ঠিক আছে।']])('has the name only once: %j', (t, want) => expect(unsigned(t, sign)).toBe(want))
+  it.each(['Monday is fine.', 'Could you send it?\n\nThank you', 'We need three things:\nthe passport\nthe photo', 'Please ask Sam', 'Best,\nSam', 'Emma wrote this.\n\nBest,\nEmma'])('leaves what the user wants to say: %j', (t) => expect(unsigned(t, sign)).toBe(t))
+  it('keeps the greeting when the signature has none, or there is no signature', () => { expect(unsigned('Fine.\n\nBest,\nSam', 'Sam Sample\nSample Studio')).toBe('Fine.\n\nBest,'); expect(unsigned('Fine.\n\nBest,\nSam', '')).toBe('Fine.\n\nBest,\nSam') })
 })

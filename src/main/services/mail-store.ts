@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { TEMPLATES, type CardRef } from '@shared/crm'
 import { addDays, daysBetween, fromDay, toDay } from '@shared/dates'
 import { parseEnquiry } from '@shared/enquiry'
-import { splitQuoted, type Draft, type MailAccount, type MailBox, type MailCounts, type MailLabel, type MailMessage, type MailTemplate, type ThreadDetail, type ThreadRow } from '@shared/mail'
+import { splitQuoted, unsigned, type Draft, type MailAccount, type MailBox, type MailCounts, type MailLabel, type MailMessage, type MailTemplate, type ThreadDetail, type ThreadRow } from '@shared/mail'
 import { putSearch, type Db } from '../db/open'
 import type { Incoming, Role } from './mail-client'
 import { LIVE_CARDS, type Scored } from './store'
@@ -304,7 +304,7 @@ export class MailStore {
     const t = this.thread(tid)
     if (!t) throw new Error('That conversation is no longer here')
     const { signature } = this.account(t.accountId), text = body.trim()
-    this.saveDraft({ accountId: t.accountId, threadId: t.id, ...t.reply, body: signature && !text.endsWith(signature) ? `${text}\n\n${signature}` : text, remindDays: 3 })
+    this.saveDraft({ accountId: t.accountId, threadId: t.id, ...t.reply, body: signature && !text.endsWith(signature) ? `${unsigned(text, signature)}\n\n${signature}` : text, remindDays: 3 })
   }
   deleteDraft(tid: string | null) { this.run('DELETE FROM drafts WHERE id = ?', tid ?? 'new') }
   /** Headers and quoted text that keep a reply inside its conversation. */

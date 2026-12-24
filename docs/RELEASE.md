@@ -1,4 +1,8 @@
-The first open source release of Asistoo, a voice assistant that runs on your own computer.
+Asistoo is a voice assistant that runs on your own computer.
+
+**Fixed in 0.17.1**
+- When one part of a request could not be done, such as opening an app you do not have, the other parts could be done twice
+- A reply written by the AI could end with your name twice
 
 | Your computer | File |
 |---|---|

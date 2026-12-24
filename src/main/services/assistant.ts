@@ -342,14 +342,15 @@ export class Assistant {
     if (!this.friendly() || /[\u0980-\u09FF]/.test(said)) return null
     const row = this.rows('SELECT * FROM assistant_messages WHERE id = ?', mid)[0]!, acts = JSON.parse(row.acts) as SavedAct[], n = this.turns++
     if (acts.some((a) => a.state !== 'done') || /\?/.test(row.text)) return null
-    const own = sayActs(acts)
+    const own = sayActs(acts), more = row.text.length > own.length + 1
     // Only the app's own words are put in another way. What the AI or a result added stays as it is.
     if (!row.text.startsWith(own)) return null
-    const one = acts.length === 1 ? natural(acts[0]!.tool, acts[0]!.text, n) : `${oneOf(['All done!', 'There, everything is done.', "That's all taken care of."], n)} ${own}`
+    // Something was added, such as why another part did not work. Then "All done!" would not be true.
+    const one = acts.length === 1 ? natural(acts[0]!.tool, acts[0]!.text, n) : more ? own : `${oneOf(['All done!', 'There, everything is done.', "That's all taken care of."], n)} ${own}`
     let body = `${one ?? own}${row.text.slice(own.length)}`
     const praise = acts.find((a) => a.tool === 'finish_task')
     if (praise) { const done = (this.p.today().doneToday ?? []).length; if (done === 3 || done === 5 || (done > 5 && done % 5 === 0)) body += ` That's ${done} today. You're on a roll!` }
-    const idea = acts.length <= 2 && row.text.length <= own.length + 1 ? await this.idea(acts.at(-1)!).catch(() => null) : null
+    const idea = acts.length <= 2 && !more ? await this.idea(acts.at(-1)!).catch(() => null) : null
     if (idea) {
       body += ` ${idea.say}`
       if (idea.tool) {
@@ -547,19 +548,21 @@ export class Assistant {
     }
     // With nothing clear and only two parts, the usual way is as good.
     if (!clear.length && todo.length < 3) return null
-    const acts: SavedAct[] = [], sources: Ref[] = []
+    const acts: SavedAct[] = [], sources: Ref[] = [], did: string[] = []
     let go: Go | null = null, outside = false
     for (const x of clear) {
       turn.signal.throwIfAborted()
       if (x.plan.tell) { order.push(await x.plan.tell()); outside ||= !!x.plan.outside; continue }
-      const d = await this.perform(x.tool, x.args, x.plan, false); acts.push(d.act); go = d.go ?? go; order.push(`${d.act.text}.`)
+      const d = await this.perform(x.tool, x.args, x.plan, false); acts.push(d.act); if (d.act.state !== 'failed') did.push(x.plan.ask); go = d.go ?? go; order.push(`${d.act.text}.`)
       // Never types or clicks somewhere else because the step before it did not work.
       if (halts(d.act)) { rest.length = 0; break }
     }
     if (rest.length) {
       const done = acts.map((a) => a.text).join('. ')
-      const r = await this.think({ ...turn, text: rest.length === todo.length ? said : `${rest.join(', and ')}${rest.some(points) ? ` (from this request: ${said})` : ''}${done ? ` (Already done, do not repeat: ${done}.)` : ''}`, outside: turn.outside }, past, rest.length > 1 || asks(rest[0]!) ? rest : []).catch((e: Error) => { if (!order.length) throw e; return { text: turn.signal.aborted ? 'Then I stopped.' : /Ollama|Local AI|No suitable/.test(e.message) ? why.length === rest.length ? why.join(' ') : `For the rest I need the local AI, which is not running: ${rest.join(', and ')}.` : e.message, acts: [] as SavedAct[], sources: [] as Ref[], outside: false, go: null } })
-      acts.push(...r.acts); go = r.go ?? go; outside ||= r.outside; sources.push(...r.sources); order.push(r.text)
+      const r = await this.think({ ...turn, text: rest.length === todo.length ? said : `${rest.join(', and ')}${rest.some(points) ? ` (from this request: ${said})` : ''}${done ? ` (Already done, do not repeat: ${done}.)` : ''}`, outside: turn.outside }, past, rest.length > 1 || asks(rest[0]!) ? rest : [], did).catch((e: Error) => { if (!order.length) throw e; return { text: turn.signal.aborted ? 'Then I stopped.' : /Ollama|Local AI|No suitable/.test(e.message) ? why.length === rest.length ? why.join(' ') : `For the rest I need the local AI, which is not running: ${rest.join(', and ')}.` : e.message, acts: [] as SavedAct[], sources: [] as Ref[], outside: false, go: null, told: true } })
+      acts.push(...r.acts); go = r.go ?? go; outside ||= r.outside; sources.push(...r.sources)
+      // Nothing more could be done: the reason is more useful than a summary by the AI, which likes to count what was already done. A question of the AI stays.
+      order.push(did.length && !r.acts.length && !r.told && why.length === rest.length && !/\?\s*$/.test(r.text) ? why.join(' ') : r.text)
     }
     return { message: this.add('assistant', order.join(' '), { acts, sources, outside }), go }
   }
@@ -889,12 +892,14 @@ Pipelines and their stages: ${lines.join('; ') || 'none'}.${routines.length ? `\
     if (q.what === 'up' && now.getHours() < 15 && dayAhead()) return offer(`${start}You have ${has ? `${has} ${name}. ${r.text}` : `nothing planned for ${name}.`}${behind} Shall I plan your day?`, 'Plan my day', 'plan_day')
     return done(`${start}You have ${has ? `${has} ${name}. ${r.text}` : `nothing planned for ${name}.`}${behind}${q.what === 'up' ? `${[this.heavy(), this.birthdays()].filter(Boolean).map((x) => ` ${x}`).join('')} What would you like to do?` : ''}`)
   }
-  private async think(turn: Turn, past: Row[], todo: string[] = []): Promise<{ text: string; acts: SavedAct[]; sources: Ref[]; outside: boolean; go: Go | null }> {
+  /** before: what was done for this request already. It is never done twice, however the AI words it. */
+  private async think(turn: Turn, past: Row[], todo: string[] = [], before: string[] = []): Promise<{ text: string; acts: SavedAct[]; sources: Ref[]; outside: boolean; go: Go | null; told?: boolean }> {
     // An answer made from other people's text keeps its mark, so a hidden instruction cannot work one message later.
     turn.outside ||= past.some((r) => r.outside)
     const known = turn.given ? [] : this.known(turn.text)
     const messages: ChatMessage[] = [...this.messages(past), { role: 'user', content: [turn.text, turn.given, known.length && `(What I told you earlier and may matter here. Answer from it directly when it fits. Write every name and number exactly as it stands here, in these letters: ${known.join('. ')}.)`, todo.length && `(These are the parts of my request. Do every one of them with its own tool, or answer it:\n${todo.map((x, i) => `${i + 1}. ${x}`).join('\n')})`].filter(Boolean).join('\n') }]
-    const acts: SavedAct[] = [], seen = new Set<string>()
+    const acts: SavedAct[] = [], seen = new Set<string>(), made = new Set(before)
+    let again = false
     const wrong = new Map<string, string>()
     let go: Go | null = null, problem = '', answer = '', nudged = false, claimed = '', finish = false, missed = false, checked = todo.length < 2
     const told: string[] = [], unsure = !turn.given && CHANGES.test(turn.text) && ASKS.test(turn.text)
@@ -908,11 +913,11 @@ Pipelines and their stages: ${lines.join('; ') || 'none'}.${routines.length ? `\
       const calls = (m.tool_calls ?? []).slice(0, 6)
       if (!calls.length) {
         // Small models sometimes report work they did not do.
-        if (!acts.length && !wrong.size && !nudged && CLAIM.test(m.content)) { nudged = true; claimed = m.content; messages.push(m, { role: 'user', content: 'No tool was called, so nothing has happened yet. Call the right tool now, or say what is missing.' }); continue }
+        if (!acts.length && !again && !wrong.size && !nudged && CLAIM.test(m.content)) { nudged = true; claimed = m.content; messages.push(m, { role: 'user', content: 'No tool was called, so nothing has happened yet. Call the right tool now, or say what is missing.' }); continue }
         // Sometimes it looks things up and then says nothing. Without tools it has to answer.
         if (!m.content && !acts.length && !wrong.size && !finish && !missed) { finish = true; messages.push({ role: 'user', content: `Answer this now from what you found, or say that it is not in my data: ${turn.text}` }); continue }
         // Several things were asked for: the result is compared with the request once before it ends.
-        if (!checked && round < last) { checked = true; messages.push(m, { role: 'user', content: `Check your work. My request had these parts:\n${todo.map((x, i) => `${i + 1}. ${x}`).join('\n')}\nDone so far: ${acts.map((a) => a.text).join('; ') || 'nothing'}.\nIf a part is missing or different from what I asked, call its tool now. If everything is done, answer only the questions in my request, in one or two sentences.` }); continue }
+        if (!checked && round < last) { checked = true; messages.push(m, { role: 'user', content: `Check your work. My request had these parts:\n${todo.map((x, i) => `${i + 1}. ${x}`).join('\n')}\nDone so far: ${[...before, ...acts.map((a) => a.text)].join('; ') || 'nothing'}.\nIf a part is missing or different from what I asked, call its tool now. If everything is done, answer only the questions in my request, in one or two sentences.` }); continue }
         answer = unpainted(m.content)
         // It answered the reminder instead of the user.
         if (claimed && !acts.length && /\btools?\b|`|\b[a-z]+_[a-z]+\b/.test(answer)) answer = CHANGES.test(turn.text) ? 'I could not do that. Please say it once more in other words.' : unpainted(claimed)
@@ -939,9 +944,10 @@ Pipelines and their stages: ${lines.join('; ') || 'none'}.${routines.length ? `\
             else {
               const plan = await this.plan(f.name, f.arguments ?? {}, turn)
               if (plan.tell) { result = await plan.tell(); turn.outside ||= !!plan.outside; told.push(result); wrong.delete(f.name); messages.push({ role: 'tool', tool_name: f.name, content: result }); continue }
+              if (made.has(plan.ask)) { again = true; wrong.delete(f.name); messages.push({ role: 'tool', tool_name: f.name, content: 'This was already done. Do not repeat it.' }); continue }
               const done = await this.perform(f.name, f.arguments ?? {}, plan, turn.outside && !(todo.length && f.name === 'add_note' && /\bnote\b/i.test(turn.text)) && !ownWords(f.name, f.arguments ?? {}, turn.text))
               wrong.delete(f.name)
-              acts.push(done.act); go = done.go ?? go; failed ||= done.act.state === 'failed'
+              acts.push(done.act); if (done.act.state !== 'failed') made.add(plan.ask); go = done.go ?? go; failed ||= done.act.state === 'failed'
               result = done.act.state === 'waiting' ? `Waiting for the user to approve: ${done.act.text}` : done.act.text
             }
           } catch (e) { if (turn.signal.aborted && !acts.length) throw e; failed = true; const why = e instanceof z.ZodError ? e.issues[0]!.message : (e as Error).message; if (!READ.some((t) => t.name === f.name)) wrong.set(f.name, why); result = `Not done: ${why}` }
@@ -977,7 +983,7 @@ Pipelines and their stages: ${lines.join('; ') || 'none'}.${routines.length ? `\
     if (!acts.length && (missed || /^(?:sorry,? (?:but )?)?i (?:cannot|can'?t|am (?:unable|not able) to)(?! (?:find|see|tell))\b/i.test(answer.trim()))) this.miss(turn.text)
     const plainText = answer.replace(/\*\*|^#+ |^\* /gm, '').trim()
     const sources = turn.refs.filter((r) => turn.used.has(r.id) || (r.title.length > 3 && plainText.toLowerCase().includes(r.title.toLowerCase())))
-    return { text: plainText, acts, go, outside: turn.outside, sources: [...new Map(sources.map((s) => [s.id, s])).values()].slice(0, 5) }
+    return { text: plainText, acts, go, outside: turn.outside, told: told.length > 0, sources: [...new Map(sources.map((s) => [s.id, s])).values()].slice(0, 5) }
   }
 
   // Looking things up

@@ -50,6 +50,11 @@ const tasks = () => p.store.listTasks('open').map((t) => [t.title, t.dueDate, t.
 
 describe('emails by voice', () => {
   beforeEach(() => { p.mailStore.add(account, 'inbox', letter('1', 'Nadia Rahman', 'Meeting', 'Can we meet on Tuesday?'), false); p.mailStore.add(account, 'inbox', letter('2', 'Omar Faruk', 'Fees', 'What are the fees?'), false) })
+  it('signs only once, also when the AI signs too', async () => {
+    p.mail.draft = async () => 'Hi Nadia,\n\nTuesday is fine.\n\nBest,\n\nSam Sample'
+    await talk('go through my emails'); await talk('Reply yes, Tuesday works'); await talk('send it')
+    expect(sent[0]!.body).toBe('Hi Nadia,\n\nTuesday is fine.\n\nBest regards,\nSam Sample')
+  })
   it('reads one after the other, and sends only after "send it"', async () => {
     expect(await talk('go through my emails')).toMatch(/1 of 2\. Nadia Rahman writes about Meeting.*Can we meet on Tuesday/)
     expect(await talk('Reply yes, Tuesday works')).toMatch(/To Nadia Rahman, nadia@x\.example:\n\nHello,\n\nyes, Tuesday works\n\nSay "send it"/)

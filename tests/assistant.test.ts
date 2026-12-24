@@ -219,6 +219,15 @@ describe('conversation with the AI', () => {
     expect(e).toMatchObject({ title: 'Call with Tania Akter', guests: [], people: [{ name: 'Tania Akter' }] })
     expect((Date.parse(e!.end) - Date.parse(e!.start)) / 60000).toBe(45)
   })
+  it('does not repeat what was done when another part cannot be done', async () => {
+    replies = [{ ...call('volume', { level: 30 }), tool_calls: [...call('add_task', { title: 'Call Emma', when: 'tomorrow at 4pm' }).tool_calls!, ...call('open', { what: 'the abacus' }).tool_calls!] }, call('add_task', { title: 'Call Emma', when: '2026-12-18 16:00' }), say('I have added the task and set the volume to 30.'), say('Everything is done. I added the task.')]
+    const m = (await a.ask('Open the abacus, set the volume to 30, and remind me to call Emma tomorrow at four')).message
+    expect(tasks()).toEqual([['Call Emma', '2026-12-18', '16:00']]); expect(did.filter((x) => x.startsWith('volume'))).toHaveLength(1)
+    expect(m.acts.map((x) => x.state)).toEqual(['done', 'done']); expect(m.text.match(/Call Emma/g)).toHaveLength(1); expect(m.text).toMatch(/abacus/i); expect(m.text).not.toMatch(/all done|everything is|taken care/i)
+    a.character = () => ({ style: 'human', name: '' }) as any
+    replies = [say('I set the volume.')]; const w = (await a.ask('Open the abacus, set the volume to 20, and remind me to call Omar tomorrow at four')).message
+    expect(w.text).toMatch(/Omar.*abacus/i); expect(w.text).not.toMatch(/all done|everything is|taken care/i)
+  })
   it('asks when a name or time is not clear', async () => {
     person('Tania Akter'); person('Tania Khan')
     replies = [call('log_contact', { person: 'Tania', text: 'Called' }), say('')]

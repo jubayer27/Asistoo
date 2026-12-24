@@ -1,5 +1,9 @@
 # Changes
 
+## 0.17.1
+
+Two fixes. When one part of a request cannot be done, the other parts are no longer done twice. And a reply written by the AI no longer ends with your name twice
+
 ## 0.17.0
 
 An optional cloud AI with your own key (NVIDIA, Groq, Cerebras, OpenRouter or any service like the OpenAI API) for general questions and web research. Off until you connect it. Private things stay with the local AI

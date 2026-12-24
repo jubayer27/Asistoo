@@ -48,3 +48,17 @@ export function splitQuoted(text: string): [string, string] {
 export const findGaps = (body: string) => body.match(/\[[^\]\n]{2,120}\]/g) ?? []
 export const fillTemplate = (body: string, name: string, myName: string) =>
   body.replace(/\{first name\}/gi, name.trim().split(/\s+/)[0] || 'there').replace(/\{name\}/gi, name.trim() || 'there').replace(/\{my name\}/gi, myName)
+
+const BYE = /^(?:(?:with )?(?:(?:my |the )?(?:very )?(?:best|kind|kindest|warm|warmest|many) )?(?:regards|wishes|thanks)|best|all the best|sincerely(?: yours)?|yours (?:sincerely|truly|faithfully)|cheers|thank you|thanks(?: again)?|ধন্যবাদ(?:ান্তে)?|শুভেচ্ছা(?:ন্তে)?|বিনীত)[,.!।]*$/i, THANKS = /thank|cheers|ধন্যবাদ/i
+/** The text without a greeting and name at its end that the signature brings anyway. The AI likes to sign, although it is told not to. */
+export function unsigned(body: string, signature: string): string {
+  const text = body.trim(), sign = signature.split('\n').map((x) => x.trim()).filter(Boolean)
+  if (!sign.length) return text
+  const l = text.split('\n'), drop = () => { l.pop(); while (l.length && !l.at(-1)!.trim()) l.pop() }, bare = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}\p{M} ]+/gu, '').trim()
+  const names = sign.filter((x) => !BYE.test(x)).map(bare), end = bare(l.at(-1)!), named = !!end && l.length > 1 && (/^\[(?:your |my )?name\]$/i.test(l.at(-1)!.trim()) || names.some((x) => x === end || x.split(' ')[0] === end))
+  if (named) drop()
+  // "Thank you" by itself may be what the user wanted to say.
+  if (l.length > 1 && BYE.test(sign[0]!) && BYE.test(l.at(-1)!.trim()) && (named || !THANKS.test(l.at(-1)!))) drop()
+  const rest = l.join('\n').trim()
+  return rest && !BYE.test(rest) ? rest : text
+}

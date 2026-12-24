@@ -3,7 +3,7 @@ import { createWriteStream, statSync } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { z } from 'zod'
 import { fromDay, toDay } from '@shared/dates'
-import { splitAddresses, type AccountInput, type MailAccount, type Outgoing } from '@shared/mail'
+import { splitAddresses, unsigned, type AccountInput, type MailAccount, type Outgoing } from '@shared/mail'
 import type { Ai } from './ai'
 import { checkSmtp, explain, MailSession, sendMail, type Letter, type Role, type Server } from './mail-client'
 import type { MailStore } from './mail-store'
@@ -197,6 +197,6 @@ export class Mail {
     const t = this.store.thread(threadId)
     if (!t) throw new Error('That conversation is no longer here')
     const a = this.store.account(t.accountId)
-    return this.ai.draft({ conversation: this.store.conversation(threadId, 9000), facts: this.store.facts(threadId), wish: z.string().max(2000).parse(wish), style: a.style || this.manner(), me: a.name, to: t.name })
+    return unsigned(await this.ai.draft({ conversation: this.store.conversation(threadId, 9000), facts: this.store.facts(threadId), wish: z.string().max(2000).parse(wish), style: a.style || this.manner(), me: a.name, to: t.name }), a.signature)
   }
 }

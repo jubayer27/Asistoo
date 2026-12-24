@@ -4,7 +4,7 @@ import { dayLabel, timeLabel, toDay } from '@shared/dates'
 import { named, readWhen, saidTime, type Command, type Go, type Ref } from '@shared/assistant'
 import { stepKey } from '@shared/habits'
 import { dateIn, inDays, END, NEXT, SEND, startOf, type Round } from '@shared/work'
-import type { Draft } from '@shared/mail'
+import { unsigned, type Draft } from '@shared/mail'
 import type { CardDetail } from '@shared/crm'
 import type { Db } from '../db/open'
 import type { Parts, SavedAct } from './assistant'
@@ -199,7 +199,7 @@ export class Work {
     const body = exact ?? await this.p.ai.followUp({ name: l.to, facts: '', wish: `Keep this message and change only what is asked.\nMessage: ${l.draft.body}\nChange: ${said}`, style: '' })
     return this.show(j, { ...l, draft: { ...l.draft, body: this.signed(l.draft.accountId, body) } })
   }
-  private signed(accountId: string, body: string) { const s = this.p.mailStore.accounts().find((x) => x.id === accountId)?.signature; return s && !body.trim().endsWith(s) ? `${body.trim()}\n\n${s}` : body.trim() }
+  private signed(accountId: string, body: string) { const s = this.p.mailStore.accounts().find((x) => x.id === accountId)?.signature; return s && !body.trim().endsWith(s) ? `${unsigned(body, s)}\n\n${s}` : body.trim() }
   private async replyTo(who: string, wish: string): Promise<Reply> {
     const nth = who.toLowerCase().match(/^(?:the |my )?(first|second|third|fourth|fifth|last|latest|newest)(?: (?:new |unread )?(?:e-?mail|message|one))?$/)?.[1], waiting = this.p.mailStore.list({ box: 'reply' }), at = nth ? Math.max(0, ORDER.indexOf(nth)) : -1
     if (nth && !waiting[at]) return { text: waiting.length ? `Only ${waiting.length} ${waiting.length === 1 ? 'email waits' : 'emails wait'} for your answer.` : 'No email is waiting for your answer.' }

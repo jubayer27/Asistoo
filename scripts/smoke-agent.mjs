@@ -7,7 +7,8 @@ import { _electron } from 'playwright-core'
 import { until } from './until.mjs'
 
 const out = process.argv[2], data = mkdtempSync(join(tmpdir(), 'asistoo-agent-')), errors = []
-const app = await _electron.launch({ args: ['.', '--use-mock-keychain', '--mute-audio', '--use-fake-device-for-media-stream', ...process.argv.slice(2).filter((x) => x.startsWith('--password-store='))], env: { ...process.env, TZ: zone(), ASISTOO_UNSEEN: '1', ASISTOO_COMPUTER: 'stand-in', ASISTOO_OLLAMA_URL: 'http://127.0.0.1:9', ASISTOO_DATA_DIR: data } })
+const app = await _electron.launch({ args: ['.', '--use-mock-keychain', '--mute-audio', '--use-fake-device-for-media-stream'], env: { ...process.env, TZ: zone(), ASISTOO_UNSEEN: '1', ASISTOO_COMPUTER: 'stand-in', ASISTOO_OLLAMA_URL: 'http://127.0.0.1:9', ASISTOO_DATA_DIR: data } })
+let said = ''; for (const x of [app.process().stdout, app.process().stderr]) x?.on('data', (d) => { said = (said + d).slice(-6000) })
 /** A time zone where it is about ten in the morning, so that there is a day left to plan. */
 function zone() { const off = 10 - new Date().getUTCHours(), n = off < -12 ? off + 24 : off > 12 ? off - 24 : off; return n === 0 ? 'UTC' : `Etc/GMT${n > 0 ? '-' : '+'}${Math.abs(n)}` }
 try {
@@ -52,4 +53,4 @@ try {
   await go('Settings'); await shot('7-settings'); await page.getByRole('button', { name: 'Set up by talking' }).click(); await page.getByText('When do you work?', { exact: false }).first().waitFor(); await ask('9 to 5'); await ask('stop'); await ask('what can I change?'); await ask('what did you change today?'); await page.getByText('Today I changed', { exact: false }).first().waitFor(); await shot('8-by-talking')
   assert.deepEqual(errors, [])
   console.log('Agent test passed')
-} catch (e) { if (out) await (await app.firstWindow()).screenshot({ path: join(out, 'failed.png') }).catch(() => {}); console.log(errors); throw e } finally { await app.close(); rmSync(data, { recursive: true, force: true }) }
+} catch (e) { console.log(errors, `The app said:\n${said}`); if (out) await app.windows()[0]?.screenshot({ path: join(out, 'failed.png') }).catch(() => {}); throw e } finally { await app.close(); rmSync(data, { recursive: true, force: true }) }

@@ -35,7 +35,7 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get update -q && sudo apt-get install -yq xvfb gnome-keyring dbus-x11
-          xvfb-run -a dbus-run-session -- bash -c 'echo -n test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && node scripts/smoke-agent.mjs --password-store=gnome-libsecret'
+          xvfb-run -a dbus-run-session -- bash -c 'echo -n test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && ASISTOO_PASSWORD_STORE=gnome-libsecret node scripts/smoke-agent.mjs'
       - run: node scripts/dist.mjs ${{ matrix.pack }}
       - name: Open the packaged app
         if: runner.os == 'macOS'

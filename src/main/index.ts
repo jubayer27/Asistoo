@@ -62,6 +62,8 @@ app.setName('Asistoo')
 if (process.env.ASISTOO_UNSEEN === '1') {
   const end = (e: unknown) => { const t = `MAIN ERROR ${e instanceof Error ? e.stack : String(e)}`; console.error(t); if (process.env.ASISTOO_ERRORS) appendFileSync(process.env.ASISTOO_ERRORS, `${t}\n`); process.exit(1) }
   process.on('uncaughtException', end); process.on('unhandledRejection', end); dialog.showErrorBox = (t, x) => end(`${t}: ${x}`)
+  // The test tool turns the password store of Linux off, and without one the app does not open.
+  if (process.platform === 'linux' && process.env.ASISTOO_PASSWORD_STORE) app.commandLine.appendSwitch('password-store', process.env.ASISTOO_PASSWORD_STORE)
 }
 if (process.env.ASISTOO_UNSEEN && !process.env.ASISTOO_DATA_DIR) { console.error('ASISTOO_UNSEEN needs ASISTOO_DATA_DIR'); process.exit(1) }
 app.setPath('userData', process.env.ASISTOO_DATA_DIR ?? join(app.getPath('appData'), 'Asistoo'))

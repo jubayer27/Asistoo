@@ -40,7 +40,7 @@ describe('Linux', () => {
   it('starts one of them', async () => { await make('linux').open('app:org.a'); expect(ran[0]).toMatchObject({ file: 'gtk-launch', args: ['org.a'] }) })
 })
 describe('files on any computer', () => {
-  it('finds them by name and leaves out what is not the user\'s', () => { mkdirSync(join(dir, 'Documents')); mkdirSync(join(dir, 'node_modules')); writeFileSync(join(dir, 'Documents/Visa form Nadia.docx'), ''); writeFileSync(join(dir, 'node_modules/visa.txt'), ''); expect(findNames(dir, ['visa']).map((x) => x.split('/').at(-1))).toEqual(['Visa form Nadia.docx']) })
+  it('finds them by name and leaves out what is not the user\'s', () => { mkdirSync(join(dir, 'Documents')); mkdirSync(join(dir, 'node_modules')); writeFileSync(join(dir, 'Documents/Visa form Nadia.docx'), ''); writeFileSync(join(dir, 'node_modules/visa.txt'), ''); expect(findNames(dir, ['visa']).map((x) => x.split(/[\\/]/).at(-1))).toEqual(['Visa form Nadia.docx']) })
   it('reads a Word document', () => { expect(wordText(docx('<w:p><w:t>Hello &amp; welcome</w:t></w:p><w:p><w:t>Second line</w:t></w:p>'))).toBe('Hello & welcome\nSecond line'); expect(() => wordText(Buffer.from('nothing'))).toThrow('could not be read') })
 })
 // On a real Windows or Linux computer, in the cloud. It only asks things and changes nothing that stays.

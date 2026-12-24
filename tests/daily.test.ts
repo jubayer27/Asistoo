@@ -99,6 +99,6 @@ describe('the computer', () => {
     expect((await ask('quit all apps')).text).toMatch(/Safari, Notes/); expect(did).toEqual([])
     expect((await ask('yes')).text).toMatch(/Still open: Notes/); expect(did).toEqual(['quit Safari'])
   })
-  it('is honest about Bluetooth', async () => { expect((await ask('turn off bluetooth')).text).toMatch(/not allowed to switch Bluetooth/) })
+  it('is honest about Bluetooth', async () => { expect((await ask('turn off bluetooth')).text).toMatch(process.platform === 'linux' ? /cannot switch Bluetooth/ : /not allowed to switch Bluetooth/) })
   it('leaves out the filler words', () => expect(quick('um, okay so, open Safari please', now)).toMatchObject({ tool: 'open', args: { what: 'Safari' } }))
 })

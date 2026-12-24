@@ -1,3 +1,4 @@
+import { usePower } from '../src/main/services/power'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -302,13 +303,15 @@ describe('speech', () => {
     await v.download('base'); expect(v.setup().error).toContain('internet connection')
   })
   it('uses the quick model for simple requests only, and lets the large one decide the language', async () => {
+    // On a small computer the large model is left out, so the test does not depend on where it runs.
+    usePower(() => 'full', () => false)
     const big = { ...model, id: 'large', file: 'big.bin' }, asked: string[] = [], s = createServer((q, r) => { asked.push(q.url!); r.end(bytes) }); await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok))
     const sent: any[] = [], answers = [{ text: 'Open Calendar.', language: 'en' }, { text: 'Cool Nusrat', language: 'en' }, { text: 'Call Nusrat', language: 'en' }, { text: 'x', language: 'ur' }, { text: 'আজ', language: 'bn' }], mem = new Map<string, string>()
     const v = new Voice(join(dir, 'speech2'), { get: (k) => mem.get(k) ?? '', set: (k, x) => void mem.set(k, x) }, () => { let hear = (_: any) => {}; return { post: (m: any) => { if (m.pcm) sent.push(m); queueMicrotask(() => hear({ id: m.id, ...(m.pcm ? answers.shift() : { text: '', language: '' }) })) }, on: (f) => { hear = f }, kill: () => {} } }, () => {}, `http://127.0.0.1:${(s.address() as any).port}`, [model, big])
     await v.download('large'); expect(asked).toEqual(['/m.bin', '/big.bin']); expect(v.list().every((m) => m.ready)).toBe(true)
     v.setPrefs({ languages: ['en', 'bn'] }); const pcm = new ArrayBuffer(32_000), simple = (t: string) => t.startsWith('Open')
     expect(await v.hear(pcm, () => '', simple)).toBe('Open Calendar.'); expect(await v.hear(pcm, () => '', simple)).toBe('Call Nusrat'); expect(await v.hear(pcm, () => '', simple)).toBe('আজ')
-    expect(sent.map((x) => [x.file.split('/').pop(), x.language])).toEqual([['m.bin', 'auto'], ['m.bin', 'auto'], ['big.bin', 'en'], ['m.bin', 'auto'], ['big.bin', 'auto']])
+    expect(sent.map((x) => [x.file.split(/[\\/]/).pop(), x.language])).toEqual([['m.bin', 'auto'], ['m.bin', 'auto'], ['big.bin', 'en'], ['m.bin', 'auto'], ['big.bin', 'auto']])
     v.stop(); s.close()
   })
   it('keeps to the chosen languages', async () => {

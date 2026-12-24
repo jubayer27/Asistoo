@@ -41,7 +41,7 @@ describe('the words for files', () => {
 
 let dir: string, home: string, bin: string, db: Db, p: Parts & { files: Files; hands: Hands }, a: Assistant, sent: string[], field: any, items: Thing[], menus: Thing[], trusted: boolean, numbers: any, now: Date, reply: string, asked: string, opened: string[]
 const at = (...x: string[]) => join(home, ...x)
-const put = (name: string, text = name, days = 0) => { const f = at(...name.split('/')); writeFileSync(f, text); const t = new Date(now.getTime() - days * 86_400_000); utimesSync(f, t, t); return f }
+const put = (name: string, text = name, days = 0) => { const f = at(...name.split('/')); writeFileSync(f, text); if (process.platform !== 'darwin') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); const t = new Date(now.getTime() - days * 86_400_000); utimesSync(f, t, t); return f }
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'asistoo-'))); home = join(dir, 'home'); bin = join(dir, 'bin'); mkdirSync(home); mkdirSync(bin)
   for (const d of ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Movies', 'Music', 'Library']) mkdirSync(at(d))

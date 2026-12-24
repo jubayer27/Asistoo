@@ -12,6 +12,8 @@ import type { Db } from '../db/open'
 const run = promisify(execFile)
 export type Moved = [from: string, to: string][]
 interface Found { path: string; size: number; at: number; made: number }
+/** What a name cannot have. Windows is stricter. */
+const BAD = process.platform === 'win32' ? /[/:\\\0<>"|?*]/g : /[/:\\\0]/g
 const HALF = /\.(?:crdownload|download|part|partial|tmp)$/i
 /** Folders that are one thing, such as an app or a project of a video editor. */
 const WHOLE = /\.(?:app|photoslibrary|bundle|fcpbundle|imovielibrary|logicx|band|xcodeproj|framework|pages|numbers|key)$/i
@@ -63,10 +65,11 @@ export class Files {
   }
 
   /** Moves without ever replacing something, also from one disk to another. */
-  private async put(from: string, to: string) {
+  private async put(from: string, to: string, known = from) {
     if (existsSync(to)) throw new Error(`There is already something called ${basename(to)}`)
     try { await rename(from, to) } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e; await cp(from, to, { recursive: true, errorOnExist: true, force: false }); await this.bin([from]) }
-    this.db.prepare('UPDATE attachments SET path = ?, name = ? WHERE path = ?').run(to, basename(to), from)
+    // The same file can have been attached through a link or a short Windows name.
+    this.db.prepare('UPDATE attachments SET path = ?, name = ? WHERE path IN (?, ?)').run(to, basename(to), from, known)
   }
   async place(to: string): Promise<string> {
     if (/^(?:downloads|documents|desktop|pictures|movies|music|home)$/.test(to)) return this.folder(to)
@@ -78,7 +81,7 @@ export class Files {
   }
   async move(files: string[], dir: string): Promise<Moved> {
     const done: Moved = []
-    for (const f of files) { const from = await this.own(f), to = join(dir, freeName(basename(from), (n) => existsSync(join(dir, n)))); if (dirname(from) === dir) continue; await this.put(from, to); done.push([from, to]) }
+    for (const f of files) { const from = await this.own(f), to = join(dir, freeName(basename(from), (n) => existsSync(join(dir, n)))); if (dirname(from) === dir) continue; await this.put(from, to, f); done.push([from, to]) }
     this.remember(done.map((x) => x[1])); return done
   }
   async copy(files: string[], dir: string): Promise<string[]> {
@@ -87,17 +90,17 @@ export class Files {
     this.remember(out); return out
   }
   async rename(file: string, name: string): Promise<Moved> {
-    const from = await this.own(file), end = extname(from), clean = name.trim().replace(/[/:\\\0]/g, '-').replace(/^\.+/, '').slice(0, 200)
+    const from = await this.own(file), end = extname(from), clean = name.trim().replace(BAD, '-').replace(/^\.+/, '').slice(0, 200)
     if (!clean) throw new Error('What should the new name be?')
     // The ending says what kind of file it is, so it stays.
     const to = join(dirname(from), end && extname(clean).toLowerCase() !== end.toLowerCase() ? clean + end : clean)
     if (to === from) throw new Error('It already has that name')
     // Only big and small letters change: for the disk that is the same name.
-    if (to.toLowerCase() === from.toLowerCase()) { await rename(from, to); this.db.prepare('UPDATE attachments SET path = ?, name = ? WHERE path = ?').run(to, basename(to), from) } else await this.put(from, to)
+    if (to.toLowerCase() === from.toLowerCase()) { await rename(from, to); this.db.prepare('UPDATE attachments SET path = ?, name = ? WHERE path IN (?, ?)').run(to, basename(to), from, file) } else await this.put(from, to, file)
     this.remember([to]); return [[from, to]]
   }
   async make(name: string, where: string): Promise<string> {
-    const clean = name.trim().replace(/[/:\\\0]/g, '-').replace(/^\.+/, '').slice(0, 200), dir = join(await this.place(where), clean)
+    const clean = name.trim().replace(BAD, '-').replace(/^\.+/, '').slice(0, 200), dir = join(await this.place(where), clean)
     if (!clean) throw new Error('What should the folder be called?')
     if (existsSync(dir)) throw new Error(`There is already something called ${clean}`)
     await mkdir(dir); this.remember([dir]); return dir

@@ -4,6 +4,8 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { complete } from '../src/shared/assistant'
+import { carryOn, easy, unbroken } from '../src/shared/speaking'
 import { plain, pronouncer, sound } from '../src/main/services/pronounce'
 import { Speaker } from '../src/main/services/speaker'
 import { phrases, reader, sentences, spokenIn } from '../src/shared/speaking'
@@ -64,4 +66,19 @@ describe('natural voice', () => {
     v.remove(); expect(v.ready()).toBe(false)
     v.stop(); s.close(); rmSync(dir, { recursive: true, force: true })
   })
+})
+
+describe('writing along while the user speaks', () => {
+  it('adds the last words of the quick model where both agree', () => {
+    expect(carryOn('Remind me to call Rahim.', 'remind me to call raheem tomorrow at 4.')).toEqual({ text: 'Remind me to call raheem tomorrow at 4.', rest: ['raheem', 'tomorrow', 'at', '4.'] })
+    expect(carryOn('Remind me to call Rahim about the visa.', 'remind me to call raheem about the visa tomorrow at 4.')).toEqual({ text: 'Remind me to call Rahim about the visa tomorrow at 4.', rest: ['tomorrow', 'at', '4.'] })
+    expect(carryOn('Please send the visa fo', 'please send the visa form today')).toEqual({ text: 'Please send the visa form today', rest: ['form', 'today'] })
+    expect(carryOn('What do I have tomorrow?', 'what do I have tomorrow?')!.text).toBe('What do I have tomorrow?'); expect(carryOn('', 'hello there')).toBe(null); expect(carryOn('Please send the visa form', 'he said the pizza for him today')).toBe(null)
+  })
+  it('leaves names, big numbers and long ends to the accurate model', () => {
+    const near = (w: string) => w === 'raheem'
+    expect(easy(['tomorrow', 'at', '4.'], near)).toBe(true); expect(easy(['on', 'Friday'], near)).toBe(true); expect(easy(['and', 'Nadia'], near)).toBe(false); expect(easy(['raheem'], near)).toBe(false); expect(easy(['to', '50'], near)).toBe(false); expect(easy('a b c d e f g h i'.split(' '), near)).toBe(false)
+    expect(unbroken('Hey, assistu. Remind me to send the form on Friday.')).toBe(true); expect(unbroken('Remind me to send the visa form too. The university on Friday.')).toBe(false)
+  })
+  it.each([['What do I have tomorrow?', true], ['Remind me to call Rahim tomorrow at 4', true], ['Yes', true], ['Speak slower', true], ['Remind me to call Rahim', false], ['Take a note that the fee is due', false], ['Set my signature to best regards', false], ['I was thinking about', false]])('%s: complete %s', (t, yes) => expect(complete(t)).toBe(yes))
 })

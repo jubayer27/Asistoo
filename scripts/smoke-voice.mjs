@@ -16,7 +16,7 @@ await page.waitForFunction(() => window.asistoo)
 const microphone = (w, b64) => w.evaluate((b64) => {
   navigator.mediaDevices.getUserMedia = async () => {
     const ctx = new AudioContext(), src = ctx.createBufferSource(), to = ctx.createMediaStreamDestination()
-    src.buffer = await ctx.decodeAudioData(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer); src.connect(to); src.start(ctx.currentTime + 0.3)
+    src.buffer = await ctx.decodeAudioData(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer); src.connect(to); src.start(ctx.currentTime + 0.3); window.began = Date.now()
     return to.stream
   }
 }, b64)
@@ -36,28 +36,47 @@ try {
   for (const [i, t] of ['Hey Asistoo, what should I do now?', 'Hey Asistoo, plan my day.', 'Most of my work is answering students and preparing their documents.', 'Show me everything that is late or urgent today.'].entries()) await teach(await say('heart', t), i === 0)
   await page.evaluate(() => window.asistoo.saveVoice())
   const ask = await say('heart', "Hey Asistoo, what's next?"), other = await say('michael', "Hey Asistoo, what's next?"), name = await say('heart', 'Hey Asistoo.'), task = await say('heart', 'Remind me to call the printer tomorrow at four.'), chat = await say('heart', 'The students sent their documents, and I assist two of them today.')
+  const long = await say('heart', 'Please add a task to send the visa form and the passport copy to the university before lunch tomorrow at eleven.')
   const slow1 = await say('heart', 'Remind me to send the visa form to'), slow2 = await say('heart', 'the university on Friday.')
+  /** When the last word ends, in seconds. */
+  const ends = (b64) => { const b = Buffer.from(b64, 'base64'), s = new Int16Array(b.buffer.slice(b.byteOffset + 44, b.byteOffset + b.length)); let i = s.length - 1; while (i > 0 && Math.abs(s[i]) < 900) i--; return i / RATE + 0.3 }
   const scenes = [
     ['in one breath', wav([quiet(2), ask, quiet(6)]), /next|Next/],
     ['name first, then a pause', wav([quiet(2), name, quiet(2), task, quiet(6)]), /call the printer/i],
     ['softly, in a noisy room', wav([quiet(2), name, quiet(1.5), task, quiet(6)], 0.03, 0.004), /call the printer/i],
     ['with a long pause in the sentence', wav([quiet(2), name, quiet(1), slow1, quiet(1.4), slow2, quiet(6)]), /university/i],
+    ['one long sentence', wav([quiet(2), name, quiet(1.2), long, quiet(6)]), /passport/i],
+    ['in one breath, with the models loaded', wav([quiet(2), ask, quiet(6)]), /next|Next/],
     ['another voice', wav([quiet(2), other, quiet(5)]), null],
     ['ordinary talk', wav([quiet(1), chat, quiet(1), chat, quiet(3)]), null]
   ]
   const opened = app.waitForEvent('window'); await page.evaluate(() => window.asistoo.setVoice({ wake: true })); const talk = await opened; talk.on('pageerror', (e) => errors.push(e.message)); await talk.waitForFunction(() => window.asistoo)
   await talk.waitForTimeout(500); await page.evaluate(() => window.asistoo.setVoice({ wake: false }))
-  const shown = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.getSize()[0] === 480 && w.isVisible()))
+  const shown = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.webContents.getURL().endsWith('#talk') && w.isVisible()))
   const last = () => page.evaluate(async () => (await window.asistoo.assistant()).messages.at(-2)?.text ?? '')
-  for (const [what, sound, want] of scenes) {
-    await microphone(talk, sound); await page.evaluate(() => window.asistoo.clearAssistant())
-    await page.evaluate(() => window.asistoo.setVoice({ wake: true })); assert.equal((await page.evaluate(() => window.asistoo.voiceSetup())).listening, 'on')
-    const from = Date.now(); let text = '', seen = false
-    while (Date.now() - from < (want ? 20_000 : 11_000)) { await page.waitForTimeout(200); seen ||= await shown(); text = await last(); if (text) break }
-    console.log(`${what}: ${text ? `heard "${text}" after ${((Date.now() - from) / 1000).toFixed(1)} s` : seen ? 'woke up, but no request' : 'stayed asleep'}`)
+  for (const [what, sound, want] of process.env.SMOKE_ONLY === 'name' ? [] : scenes) {
+    await talk.evaluate(() => { window.began = 0 }); await microphone(talk, sound); await page.evaluate(() => window.asistoo.clearAssistant())
+    // Two languages: the one that is spoken has to be found first.
+    await page.evaluate((languages) => window.asistoo.setVoice({ wake: true, languages }), /long/.test(what) ? ['en', 'bn'] : ['en']); assert.equal((await page.evaluate(() => window.asistoo.voiceSetup())).listening, 'on'); await talk.waitForFunction(() => window.began)
+    const from = await talk.evaluate(() => window.began); let text = '', seen = false, live = ''
+    while (Date.now() - from < (want ? 20_000 : 11_000)) { await page.waitForTimeout(60); seen ||= await shown(); live ||= await talk.evaluate(() => document.querySelector('.body p:not(.soft)')?.textContent ? 'x' : '').then((t) => t && `first words on the screen ${(ends(sound) - (Date.now() - from) / 1000).toFixed(1)} s before it`); text = await last(); if (text) break }
+    console.log(`${what}: ${text ? `heard "${text}" ${((Date.now() - from) / 1000 - ends(sound)).toFixed(1)} s after the last word; ${live || 'no words on the screen before'}` : seen ? 'woke up, but no request' : 'stayed asleep'}`)
     if (want) assert.match(text, want, what); else { assert.equal(text, '', what); assert.equal(seen, false, what) }
     await page.evaluate(async () => { await window.asistoo.setVoice({ wake: false }); await window.asistoo.closeTalk() }); await page.waitForTimeout(300)
   }
+  // Another name, also without "Hey".
+  await page.evaluate(() => window.asistoo.setVoice({ wakeName: 'Maya', languages: ['en'] }))
+  const gap = quiet(6), said = {}
+  for (const [k, v, t] of [['hey', 'heart', "Hey Maya, what's next?"], ['plain', 'heart', 'Maya, open my calendar.'], ['give', 'heart', 'Maya, give me my tasks for today.'], ['alone', 'heart', 'Maya.'], ['her', 'heart', 'I told Maya about the visa form yesterday.'], ['about', 'heart', 'Maya is coming to the office tomorrow.'], ['like', 'heart', 'My order arrived, and maybe I will return it.'], ['man', 'michael', 'Maya, open my calendar.']]) said[k] = await say(v, t)
+  for (const [what, sound, want] of [['Hey Maya', [said.hey], /next/i], ['Maya, open ...', [said.plain], /calendar/i], ['Maya, give me ...', [said.give], /tasks/i], ['Maya, then a pause', [said.alone, quiet(1.5), task], /printer/i], ['softly, in a noisy room', [said.plain], /calendar/i], ['talking about a Maya', [said.her, quiet(1), said.about], null], ['words like it', [said.like, quiet(1), chat], null], ['another voice says Maya', [said.man], null]]) {
+    await talk.evaluate(() => { window.began = 0 }); await microphone(talk, /softly/.test(what) ? wav([quiet(2), ...sound, gap], 0.03, 0.004) : wav([quiet(2), ...sound, gap])); await page.evaluate(() => window.asistoo.clearAssistant()); await page.evaluate(() => window.asistoo.setVoice({ wake: true })); await talk.waitForFunction(() => window.began)
+    const from = Date.now(); let text = '', seen = false
+    while (Date.now() - from < (want ? 16_000 : 11_000)) { await page.waitForTimeout(60); seen ||= await shown(); text = await last(); if (text) break }
+    console.log(`${what}: ${text ? `heard "${text}"` : seen ? 'woke up, but no request' : 'stayed asleep'}`)
+    if (want) assert.match(text, want, what); else { assert.equal(text, '', what); assert.equal(seen, false, what) }
+    await page.evaluate(async () => { await window.asistoo.setVoice({ wake: false }); await window.asistoo.closeTalk() }); await page.waitForTimeout(300)
+  }
+  await page.evaluate(() => window.asistoo.setVoice({ wakeName: 'Asistoo' }))
   // The settings page.
   await microphone(page, wav([quiet(0.5), task, quiet(6)]))
   await page.locator('.side').getByText('Assistant', { exact: true }).first().click(); await page.getByRole('button', { name: 'Voice', exact: true }).click()

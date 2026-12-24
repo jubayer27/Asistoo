@@ -116,10 +116,11 @@ function Library({ setup, items }: { setup: ContentSetup; items: ContentItem[] }
   </div>
 }
 export function FileRow({ f, showItem }: { f: import('@shared/content').ContentFile; showItem?: boolean }) {
-  const ui = useUi()
+  const ui = useUi(), [busy, setBusy] = useState(false)
   return <div className="lib-file">{f.isFile ? <File size={15} /> : <Link2 size={15} />}
     {f.isFile ? <button className="name" disabled={f.missing} onClick={() => ui.run(() => api.showContentFile(f.id))}>{f.title}</button> : <a className="name" href={f.url} target="_blank" rel="noreferrer">{f.title}</a>}
     {f.missing ? <small className="late">Moved or deleted</small> : showItem && <button className="link" onClick={() => ui.openContent(f.itemId)}>{f.item}</button>}
+    {!showItem && f.isFile && !f.missing && /\.(?:mp4|mov|m4v|m4a|mp3|wav)$/i.test(f.title) && <button className="btn small" disabled={busy} title="Writes an SRT file beside the video. Everything stays on this computer." onClick={async () => { setBusy(true); const n = await ui.run(() => api.makeSubtitles(f.id)); setBusy(false); if (n) ui.toast({ text: `Subtitles saved as ${n}` }) }}>{busy ? 'Listening…' : 'Make subtitles'}</button>}
     {!showItem && <button className="icon" aria-label={`Remove ${f.title}`} title="Remove from this list. The file itself stays." onClick={() => ui.run(() => api.deleteContentFile(f.id))}><Trash2 size={14} /></button>}</div>
 }
 

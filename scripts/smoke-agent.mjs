@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron } from 'playwright-core'
+import { until } from './until.mjs'
 
 const out = process.argv[2], data = mkdtempSync(join(tmpdir(), 'asistoo-agent-')), errors = []
 const app = await _electron.launch({ args: ['.', '--use-mock-keychain', '--mute-audio', '--use-fake-device-for-media-stream'], env: { ...process.env, TZ: zone(), ASISTOO_UNSEEN: '1', ASISTOO_COMPUTER: 'stand-in', ASISTOO_OLLAMA_URL: 'http://127.0.0.1:9', ASISTOO_DATA_DIR: data } })
@@ -28,18 +29,18 @@ try {
   // Memory.
   await ask('Remember that my office opens at 9'); await go('Assistant'); await page.getByRole('button', { name: 'Memory', exact: true }).click()
   await page.getByPlaceholder(/first consultation/).fill('I film on Sundays'); await page.getByRole('button', { name: 'Add', exact: true }).click(); await page.getByRole('button', { name: 'Forget: I film on Sundays' }).waitFor(); await shot('3-memory')
-  await page.getByRole('button', { name: 'Forget: I film on Sundays' }).click(); await page.waitForFunction(async () => (await window.asistoo.agent()).memories.length === 1)
+  await page.getByRole('button', { name: 'Forget: I film on Sundays' }).click(); await until(page, async () => (await window.asistoo.agent()).memories.length === 1)
   // Several things at once, follow-up words, and a question before deleting.
   assert.equal((await ask('Remind me to call Rahim tomorrow at 4 and open the calendar')).acts.length, 2)
   assert.equal((await ask('I have to buy printer ink and pay the office rent tomorrow')).acts[0].state, 'done')
-  await ask('Remind me to water the plants tomorrow'); assert.match((await ask('move it to saturday')).text, /^Moved "Water the plants"/)
-  assert.equal((await ask('delete it')).acts[0].state, 'waiting'); assert.match((await ask('yes')).text, /^Deleted the task/)
+  await ask('Remind me to water the plants tomorrow'); assert.match((await ask('move it to saturday')).text, /Moved "Water the plants"/)
+  assert.equal((await ask('delete it')).acts[0].state, 'waiting'); assert.match((await ask('yes')).text, /Deleted the task/)
   await ask('What should I do now?'); await go('Assistant'); await page.getByRole('button', { name: 'Chat', exact: true }).click(); await shot('4-chat')
   // A goal with its progress.
   await run(() => window.asistoo.saveGoal({ title: 'Launch the IELTS course', deadline: '2030-01-20' })); await go('Tasks'); await page.getByText('Launch the IELTS course').waitFor(); await page.locator('.goals').scrollIntoViewIfNeeded(); await shot('5-goals')
-  await page.getByRole('button', { name: 'Edit Launch the IELTS course' }).click(); await page.getByLabel('Goal', { exact: true }).fill('Launch the new IELTS course'); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('button', { name: 'Goal reached: Launch the new IELTS course' }).click(); await page.waitForFunction(async () => !(await window.asistoo.agent()).goals.length)
-  await page.locator('.row-main').first().click(); await page.getByLabel('Takes').selectOption('90'); await page.waitForFunction(async () => (await window.asistoo.listTasks('open')).some((t) => t.minutes === 90)); await shot('6-task')
-  await go('Settings'); await page.getByLabel('Tell me when planned work starts, and when the plan slips').click(); await page.waitForFunction(async () => !(await window.asistoo.agent()).tell)
+  await page.getByRole('button', { name: 'Edit Launch the IELTS course' }).click(); await page.getByLabel('Goal', { exact: true }).fill('Launch the new IELTS course'); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('button', { name: 'Goal reached: Launch the new IELTS course' }).click(); await until(page, async () => !(await window.asistoo.agent()).goals.length)
+  await page.locator('.row-main').first().click(); await page.getByLabel('Takes').selectOption('90'); await until(page, async () => (await window.asistoo.listTasks('open')).some((t) => t.minutes === 90)); await shot('6-task')
+  await go('Settings'); await page.getByLabel('Tell me when planned work starts, and when the plan slips').click(); await until(page, async () => !(await window.asistoo.agent()).tell)
   // Settings by talking: the screen follows, big changes ask first, and everything can be taken back.
   await ask('hide the news page'); await page.waitForFunction(() => ![...document.querySelectorAll('.side *')].some((x) => x.textContent === 'News')); await ask('undo'); await page.waitForFunction(() => [...document.querySelectorAll('.side *')].some((x) => x.textContent === 'News'))
   await ask('my work hours are 10 to 7, not on Friday'); assert.deepEqual((await run(() => window.asistoo.getHours())).days[5], null); assert.equal((await run(() => window.asistoo.getHours())).days[1].join(), '10:00,19:00')

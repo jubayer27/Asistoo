@@ -1,4 +1,7 @@
-import { CalendarDays, CheckSquare, Clapperboard, GraduationCap, KanbanSquare, Mail, Mic, Newspaper, NotebookText, Plus, Search, Settings as Cog, Sparkles, Sun, Users, Workflow } from 'lucide-react'
+import { RecordingBar } from './components/Recording'
+import { PapersPage } from './views/PapersPage'
+import { ProjectsPage } from './views/ProjectsPage'
+import { CalendarDays, CheckSquare, Clapperboard, GraduationCap, Hammer, KanbanSquare, Mail, Mic, Newspaper, NotebookText, Plus, Search, Settings as Cog, Sparkles, Sun, Users, Wallet, Workflow } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EventForm, type EventStart } from './components/EventForm'
 import { Palette } from './components/Palette'
@@ -14,6 +17,7 @@ import { ContentItemPage } from './views/ContentItemPage'
 import { ContentPage, type ContentTab } from './views/ContentPage'
 import { DayPage } from './views/DayPage'
 import { LearningPage, TopicPage } from './views/LearningPage'
+import { MoneyPage } from './views/MoneyPage'
 import { NewsPage } from './views/NewsPage'
 import { People } from './views/People'
 import { NewPipeline, Setup } from './views/Setup'
@@ -25,7 +29,7 @@ import { Tasks } from './views/Tasks'
 import { Today } from './views/Today'
 import { Welcome } from './views/Welcome'
 
-const NAV = [['today', 'Today', Sun], ['assistant', 'Assistant', Sparkles], ['tasks', 'Tasks', CheckSquare], ['notes', 'Notes', NotebookText], ['people', 'People', Users], ['mail', 'Email', Mail], ['calendar', 'Calendar', CalendarDays], ['content', 'Content', Clapperboard], ['news', 'News', Newspaper], ['learning', 'Learning', GraduationCap], ['automations', 'Automations', Workflow]] as const
+const NAV = [['today', 'Today', Sun], ['assistant', 'Assistant', Sparkles], ['tasks', 'Tasks', CheckSquare], ['notes', 'Notes', NotebookText], ['people', 'People', Users], ['mail', 'Email', Mail], ['calendar', 'Calendar', CalendarDays], ['content', 'Content', Clapperboard], ['news', 'News', Newspaper], ['learning', 'Learning', GraduationCap], ['projects', 'Projects', Hammer], ['money', 'Money', Wallet], ['automations', 'Automations', Workflow]] as const
 
 export function App() {
   const [view, setView] = useState<View>('today')
@@ -67,6 +71,7 @@ export function App() {
       openPerson: (person: string) => { setTaskId(null); setItem({ person }); setView('people') },
       openBoard: (pipeline: string, noNext = false) => { setTaskId(null); setItem({ pipeline, noNext }); setView('board') },
       openSetup: (pipeline: string) => { setTaskId(null); setItem({ pipeline }); setView('setup') },
+      openPapers: (pipeline: string) => { setTaskId(null); setItem({ pipeline }); setVisit((n) => n + 1); setView('papers') },
       openTask: (id: string) => setTaskId(id),
       openNote: (id: string) => { setTaskId(null); setNoteId(id); setView('notes') },
       openPalette: () => setPalette(true),
@@ -117,7 +122,7 @@ export function App() {
       {setup && !guide && <div className={`app ${mac ? 'mac' : ''}`}>
         <nav className="side" aria-label="Main">
           <div className="find-row"><button className="find" title={`Search or add (${mac ? '⌘K' : 'Ctrl+K'})`} onClick={() => setPalette(true)}><Search size={15} />Search</button><button className="find" aria-label="Talk" title="Talk" onClick={() => ui.run(() => api.openTalk())}><Mic size={16} /></button></div>
-          {NAV.filter(([id]) => !(setup.hidden as string[]).includes(id)).map(([id, label, Icon]) => <button key={id} className="nav" aria-current={view === id || (id === 'calendar' && view === 'event') || (id === 'learning' && view === 'topic') || (id === 'content' && view === 'piece') || (id === 'today' && (view === 'morning' || view === 'evening')) ? 'page' : undefined} onClick={() => ui.go(id)}><Icon size={17} />{label}{id === 'mail' && !!counts?.reply && <small title="Need a reply">{counts.reply}</small>}</button>)}
+          {NAV.filter(([id]) => !(setup.hidden as string[]).includes(id)).map(([id, label, Icon]) => <button key={id} className="nav" aria-current={view === id || (id === 'calendar' && view === 'event') || (id === 'learning' && view === 'topic') || (id === 'content' && view === 'piece') || (id === 'assistant' && view === 'learned') || (id === 'today' && (view === 'morning' || view === 'evening')) ? 'page' : undefined} onClick={() => ui.go(id)}><Icon size={17} />{label}{id === 'mail' && !!counts?.reply && <small title="Need a reply">{counts.reply}</small>}</button>)}
           <div className="side-head">Pipelines<button className="icon" aria-label="Create a pipeline" title="Create a pipeline" onClick={() => ui.go('new-pipeline')}><Plus size={15} /></button></div>
           {pipelines?.map((p) => <button key={p.id} className="nav" aria-current={item.pipeline === p.id && (view === 'board' || view === 'setup') ? 'page' : undefined} onClick={() => ui.openBoard(p.id)}><KanbanSquare size={17} /><span>{p.name}</span>{p.openCards > 0 && <small>{p.openCards}</small>}</button>)}
           {pipelines && !pipelines.length && <button className="nav" onClick={() => ui.go('new-pipeline')}><Plus size={17} />Create one</button>}
@@ -126,6 +131,7 @@ export function App() {
         </nav>
         <main>
           <div className="drag" />
+          <RecordingBar />
           {view === 'today' && <Today />}
           {view === 'tasks' && <Tasks />}
           {view === 'notes' && <Notes selected={noteId} select={setNoteId} />}
@@ -137,9 +143,12 @@ export function App() {
           {view === 'content' && <ContentPage key={visit} start={tab.current} pick={(t) => { tab.current = t }} />}
           {view === 'piece' && item.piece && <ContentItemPage key={item.piece} id={item.piece} />}
           {view === 'learning' && <LearningPage key={`${visit}${!!item.practise}`} practise={!!item.practise} />}
+          {view === 'projects' && <ProjectsPage key={visit} />}
+          {view === 'papers' && <PapersPage key={visit} pipeline={item.pipeline ?? null} />}
+          {view === 'money' && <MoneyPage key={visit} />}
           {view === 'topic' && item.topic && <TopicPage key={item.topic} id={item.topic} />}
           {(view === 'morning' || view === 'evening') && <DayPage key={view} part={view} />}
-          {view === 'assistant' && <AssistantPage />}
+          {(view === 'assistant' || view === 'learned') && <AssistantPage key={view} first={view === 'learned' ? 'learned' : 'chat'} />}
           {view === 'automations' && <AutomationsPage />}
           {view === 'board' && pipeline && <Board key={`${pipeline.id}${item.noNext}`} pipeline={pipeline} noNext={!!item.noNext} />}
           {view === 'setup' && pipeline && <Setup key={pipeline.id} pipeline={pipeline} />}

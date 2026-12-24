@@ -41,7 +41,8 @@ export class Day {
   private setting(key: string) { return (this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined)?.value }
   private put(key: string, value: string) { this.db.prepare('INSERT INTO settings VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run(key, value) }
   times(): DayTimes { const v = this.setting('day_times'); return v ? JSON.parse(v) : { morning: '08:30', evening: '18:00' } }
-  setTimes(raw: DayTimes) { this.put('day_times', JSON.stringify(z.strictObject({ morning: time, evening: time }).parse(raw))) }
+  /** Only what is given changes, so that two quick changes cannot undo each other. */
+  setTimes(raw: Partial<DayTimes>) { this.put('day_times', JSON.stringify({ ...this.times(), ...z.strictObject({ morning: time, evening: time }).partial().parse(raw) })) }
   /** Says once a day when it is time to plan or review, up to four hours late if the app was closed. */
   takeNotice(): 'morning' | 'evening' | null {
     const now = this.now(), today = toDay(now), clock = minutes(toTime(now)), t = this.times(), p = this.plan(today)
@@ -53,6 +54,12 @@ export class Day {
     }
     return null
   }
+  /** When the briefing is read aloud by itself. Off until it is asked for. */
+  briefingAt(): string | null { return this.setting('briefing_at') || null }
+  setBriefingAt(raw: string | null) { this.put('briefing_at', time.parse(raw) ?? '') }
+  /** Due from its time on for three hours, so that it waits for somebody who is not there yet. */
+  briefingDue(): boolean { const now = this.now(), at = this.briefingAt(), clock = minutes(toTime(now)); return !!at && clock >= minutes(at) && clock < minutes(at) + 180 && this.setting('told_briefing') !== toDay(now) }
+  briefingTold() { this.put('told_briefing', toDay(this.now())) }
   exportAll() { return { days: (this.db.prepare(`SELECT day, note FROM day_plans WHERE note != '' ORDER BY day`).all()) } }
 }
 const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3))

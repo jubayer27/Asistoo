@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { whenText, type Brief, type CalEvent, type MeetingDetail, type Rsvp } from '@shared/calendar'
 import { dayLabel, timeLabel, toDay, toTime } from '@shared/dates'
 import { PersonMail } from '../components/PersonForm'
+import { Attached } from '../components/Attached'
+import { RecordButton } from '../components/Recording'
 import { QuickAdd } from '../components/QuickAdd'
 import { TaskRow } from '../components/TaskRow'
 import { api, useLive, useUi } from '../lib'
@@ -40,7 +42,7 @@ function Detail({ m }: { m: MeetingDetail }) {
     <div className="page wide">
       <button className="back" onClick={() => ui.go('calendar')}><ArrowLeft size={15} />Calendar</button>
       <header className="head split"><div><h1>{e.title}</h1><p>{when(e)}{e.repeats && <Repeat size={13} aria-label="Repeats" className="inline-icon" />}</p></div>
-        <div className="tools">{e.videoUrl && <a className="btn small primary" href={e.videoUrl} target="_blank" rel="noreferrer"><Video size={15} />Join</a>}
+        <div className="tools"><RecordButton title={e.title} />{e.videoUrl && <a className="btn small primary" href={e.videoUrl} target="_blank" rel="noreferrer"><Video size={15} />Join</a>}
           {e.editable && <button className="btn small" onClick={() => ui.editEvent({ event: e })}><Pencil size={14} />Edit</button>}
           <button className="icon" title="Delete event" aria-label="Delete event" onClick={() => (ask ? setSure(true) : remove('one'))}><Trash2 size={16} /></button></div></header>
       {sure && <div className="ask">{e.google ? 'This also deletes it from Google Calendar.' : 'Delete this event?'}{e.guests.length > 0 && <label className="tick"><input type="checkbox" className="box" checked={tell} onChange={(x) => setTell(x.target.checked)} />Tell the guests</label>}
@@ -50,6 +52,7 @@ function Detail({ m }: { m: MeetingDetail }) {
       <div className="two">
         <div>
           <Notes key={e.id} id={e.id} title={e.title} text={m.notes} people={people} cardId={card?.id ?? null} />
+          <section><h2>Files</h2><Attached kind="event" id={e.id} /></section>
           <section><h2>Next steps</h2><QuickAdd extra={card ? { cardId: card.id } : undefined} placeholder='Add a step, like "Send offer letter friday"' />
             {tasks?.filter((t) => !t.completedAt).map((t) => <TaskRow key={t.id} task={t} showCard={false} />)}</section>
         </div>

@@ -9,7 +9,7 @@ type Row = Record<string, any>
 const id = z.string().min(1).max(64)
 const topicShape = z.strictObject({
   id: id.optional(), name: z.string().trim().min(1, 'A topic needs a name').max(200).optional(), goal: z.string().max(1000).optional(), status: z.enum(['active', 'paused', 'done']).optional(),
-  weeklyMinutes: z.number().int().min(0).max(6000).optional(), notes: z.string().max(2_000_000).optional()
+  weeklyMinutes: z.number().int().min(0).max(6000).optional(), notes: z.string().max(2_000_000).optional(), target: z.number().min(0, 'Enter 0 to 100').max(100, 'Enter 0 to 100').nullable().optional()
 })
 const web = z.string().trim().max(2000).refine((u) => !u || (URL.canParse(u) && /^https?:/.test(u)), 'Enter a full web address, starting with https://')
 const resourceShape = z.strictObject({ title: z.string().trim().min(1, 'Give it a title').max(400), url: web })
@@ -41,7 +41,7 @@ export class Learning {
     const r = this.topics('AND t.id = @id', { id: id.parse(tid) })[0]
     if (!r) return null
     return {
-      ...this.topic(r), notes: r.notes,
+      ...this.topic(r), notes: r.notes, target: r.target,
       list: this.rows('SELECT * FROM resources WHERE topic_id = ? ORDER BY done_at IS NOT NULL, created_at', tid).map((x): Resource => ({ id: x.id, title: x.title, url: x.url, done: !!x.done_at })),
       recall: this.rows('SELECT c.*, ? AS topic FROM recall_cards c WHERE topic_id = ? ORDER BY due, created_at', r.name, tid).map((x) => this.recall(x)),
       sessions: this.rows('SELECT id, day, minutes, note FROM study_sessions WHERE topic_id = ? ORDER BY day DESC, created_at DESC LIMIT 100', tid) as TopicDetail['sessions']
@@ -51,12 +51,12 @@ export class Learning {
     const t = topicShape.parse(raw), at = this.stamp()
     if (!t.id) {
       const name = topicShape.shape.name.unwrap().parse(t.name ?? ''), tid = randomUUID()
-      this.run('INSERT INTO topics (id, name, goal, notes, status, weekly_minutes, is_sample, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', tid, name, t.goal ?? '', t.notes ?? '', t.status ?? 'active', t.weeklyMinutes ?? 0, +sample, at, at)
+      this.run('INSERT INTO topics (id, name, goal, notes, status, weekly_minutes, target, is_sample, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', tid, name, t.goal ?? '', t.notes ?? '', t.status ?? 'active', t.weeklyMinutes ?? 0, t.target ?? null, +sample, at, at)
       return tid
     }
     const old = this.rows('SELECT * FROM topics WHERE id = ? AND deleted_at IS NULL', t.id)[0]
     if (!old) throw new Error('That topic no longer exists')
-    this.run('UPDATE topics SET name = ?, goal = ?, notes = ?, status = ?, weekly_minutes = ?, updated_at = ? WHERE id = ?', t.name ?? old.name, t.goal ?? old.goal, t.notes ?? old.notes, t.status ?? old.status, t.weeklyMinutes ?? old.weekly_minutes, at, t.id)
+    this.run('UPDATE topics SET name = ?, goal = ?, notes = ?, status = ?, weekly_minutes = ?, target = ?, updated_at = ? WHERE id = ?', t.name ?? old.name, t.goal ?? old.goal, t.notes ?? old.notes, t.status ?? old.status, t.weeklyMinutes ?? old.weekly_minutes, t.target === undefined ? old.target : t.target, at, t.id)
     return t.id
   }
   remove(tid: string) { if (this.studying()?.topicId === id.parse(tid)) this.clock(null); this.run('UPDATE topics SET deleted_at = ? WHERE id = ?', this.stamp(), tid) }
@@ -82,14 +82,17 @@ export class Learning {
     return cid
   }
   removeCard(cid: string) { this.run('DELETE FROM recall_cards WHERE id = ?', id.parse(cid)) }
-  /** Questions to answer today, the longest waiting first. */
-  queue(): Recall[] {
+  /** Questions to answer today, the longest waiting first. For one course it is all of them, to practise before an exam. */
+  queue(topicId?: string): Recall[] {
+    if (topicId) return this.rows('SELECT c.*, t.name AS topic FROM recall_cards c JOIN topics t ON t.id = c.topic_id WHERE t.deleted_at IS NULL AND t.id = ? ORDER BY c.due, c.created_at LIMIT 200', id.parse(topicId)).map((r) => this.recall(r))
     return this.rows(`SELECT c.*, t.name AS topic FROM recall_cards c JOIN topics t ON t.id = c.topic_id WHERE t.deleted_at IS NULL AND t.status != 'paused' AND c.due <= ? ORDER BY c.due, c.created_at LIMIT 200`, this.today()).map((r) => this.recall(r))
   }
   grade(cid: string, grade: Grade) {
-    const c = this.rows('SELECT step FROM recall_cards WHERE id = ?', id.parse(cid))[0]
+    const c = this.rows('SELECT step, due FROM recall_cards WHERE id = ?', id.parse(cid))[0]
     if (!c) throw new Error('That question no longer exists')
-    const next = nextRecall(c.step, z.enum(['again', 'good', 'easy']).parse(grade), this.today())
+    const g = z.enum(['again', 'good', 'easy']).parse(grade)
+    if (g !== 'again' && c.due > this.today()) return // Practised early. It still comes back on its day.
+    const next = nextRecall(c.step, g, this.today())
     this.run('UPDATE recall_cards SET step = ?, due = ? WHERE id = ?', next.step, next.due, cid)
   }
 

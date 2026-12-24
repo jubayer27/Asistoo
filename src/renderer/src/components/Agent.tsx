@@ -14,6 +14,7 @@ export function Suggestions({ list }: { list: Suggestion[] }) {
   const ui = useUi(), [all, setAll] = useState(false), [busy, setBusy] = useState('')
   if (!list.length) return null
   const take = (s: Suggestion) => ui.run(async () => {
+    if (s.go) void api.usedSuggestion(s.key)
     if (s.go) return 'page' in s.go ? ui.go(s.go.page as View) : openRecord(ui, s.go.ref.kind, s.go.ref.id)
     setBusy(s.key)
     try { const m = await api.takeSuggestion(s.key); ui.toast({ text: m.text, ...(m.acts[0]?.canUndo && { undo: () => void ui.run(() => api.answerAct(m.id, 0, 'undo')) }) }) } finally { setBusy('') }

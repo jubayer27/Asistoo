@@ -69,19 +69,19 @@ export class MailSession {
   }
 
   /** Runs one read of a folder: what is there, what is read, and the new messages. */
-  async read(path: string, since: Date, known: (validity: string) => Set<number>, onMail: (m: Incoming) => void) {
+  async read(path: string, since: Date, known: (validity: string) => Set<number>, onMail: (m: Incoming) => void | Promise<void>) {
     return this.inside(path, async (validity) => {
       const uids = (await this.client.search({ since }, { uid: true })) || []
       const have = known(validity), fresh = uids.filter((u) => !have.has(u)).sort((a, b) => b - a), seen = new Map<number, boolean>()
       const old = uids.filter((u) => have.has(u)).slice(-1000)
       if (old.length) for await (const m of this.client.fetch(old, { uid: true, flags: true }, { uid: true })) seen.set(m.uid, !!m.flags?.has('\\Seen'))
-      for (let i = 0; i < fresh.length; i += 50) {
-        for await (const m of this.client.fetch(fresh.slice(i, i + 50), { uid: true, flags: true, internalDate: true, bodyStructure: true, threadId: true, source: { maxLength: MAX_SOURCE } }, { uid: true })) {
+      for (let i = 0; i < fresh.length; i += 25) {
+        for await (const m of this.client.fetch(fresh.slice(i, i + 25), { uid: true, flags: true, internalDate: true, bodyStructure: true, threadId: true, source: { maxLength: MAX_SOURCE } }, { uid: true })) {
           if (!m.source) continue
           const p = await simpleParser(m.source, { skipImageLinks: true, skipTextLinks: true, skipTextToHtml: true })
           const header = (n: string) => { const v = p.headers.get(n); return typeof v === 'string' ? v : v ? JSON.stringify(v) : '' }
           const from = list(p.from)[0] ?? { name: '', email: '' }
-          onMail({
+          await onMail({
             uid: m.uid, messageId: p.messageId ?? `<${validity}.${m.uid}@${path}>`, refs: [p.references ?? [], p.inReplyTo ?? []].flat().filter(Boolean), threadKey: m.threadId ?? null,
             from, replyTo: list(p.replyTo)[0]?.email ?? '', to: list(p.to).map((a) => a.email), cc: list(p.cc).map((a) => a.email),
             subject: (p.subject ?? '').slice(0, 500), date: new Date(m.internalDate ?? p.date ?? Date.now()), text: (p.text ?? '').replace(/\r/g, '').replace(/\n{4,}/g, '\n\n\n').slice(0, MAX_TEXT), seen: !!m.flags?.has('\\Seen'),

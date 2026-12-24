@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { createWriteStream, statSync } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { z } from 'zod'
-import { fromDay } from '@shared/dates'
+import { fromDay, toDay } from '@shared/dates'
 import { splitAddresses, type AccountInput, type MailAccount, type Outgoing } from '@shared/mail'
 import type { Ai } from './ai'
 import { checkSmtp, explain, MailSession, sendMail, type Letter, type Role, type Server } from './mail-client'
 import type { MailStore } from './mail-store'
+import type { Found } from './mail-tasks'
+import { limits, pacer, sleep } from './power'
 import type { SecretBox } from './vault'
 
 const host = z.string().trim().min(1, 'Add the server name').max(255).regex(/^[a-z\d.-]+$/i, 'That server name does not look right')
@@ -20,13 +22,17 @@ export class Mail {
   private busy = new Map<string, Promise<void>>()
   private stopped = false
   private sorting = false
+  private filling = false
+  /** What still goes on after new email came in. */
+  after: Promise<void> = Promise.resolve()
+  private dropping = false
 
-  constructor(private store: MailStore, private box: SecretBox, private ai: Ai, private on: { changed(): void; arrived(threadIds: string[]): void }) {}
+  constructor(private store: MailStore, private box: SecretBox, private ai: Ai, private on: { changed(): void; arrived(threadIds: string[]): void; found?(threadId: string, f: Found, text: string): void }, private manner: () => string = () => '', /** Whether nothing more important is going on. */ private calm: () => boolean = () => true, private quick = false) {}
   /** Call before the database closes. Work still running stops at its next step. */
   stop() { this.stopped = true }
 
   accounts(): MailAccount[] {
-    return this.store.accounts().map(({ secret, syncFrom: _, ...a }) => ({ ...a, ...(this.status.get(a.id) ?? { state: secret ? 'ok' as const : 'signin' as const, error: '' }) }))
+    return this.store.accounts().map(({ secret, ...a }) => ({ ...a, ...(this.status.get(a.id) ?? { state: secret ? 'ok' as const : 'signin' as const, error: '' }) }))
   }
   private server(accountId: string): Server {
     const a = this.store.account(accountId)
@@ -66,7 +72,8 @@ export class Mail {
     return job
   }
   private async doSync(accountId: string) {
-    const a = this.store.account(accountId), arrived = new Set<string>(), first = !a.lastSync
+    const a = this.store.account(accountId), arrived = new Set<string>(), first = !a.lastSync, since = this.store.since()
+    let told = Date.now()
     this.status.set(accountId, { state: 'syncing', error: '' })
     this.on.changed()
     try {
@@ -74,37 +81,59 @@ export class Mail {
         for (const role of ['inbox', 'sent'] as Role[]) {
           const path = s.folder(role)
           if (!path) continue
-          let n = 0
-          const r = await s.read(path, fromDay(a.syncFrom), (v) => this.store.knownUids(accountId, role, v), (m) => {
+          const pace = pacer()
+          const r = await s.read(path, fromDay(since), (v) => this.store.knownUids(accountId, role, v), async (m) => {
             if (this.stopped) throw new Error('Stopped')
+            pace.begin()
             const t = this.store.add(accountId, role, m, first)
             if (t) arrived.add(t)
-            if (++n % 50 === 0) this.on.changed()
+            // The first look at a mailbox takes a while. Screens follow along, but not with every message.
+            if (Date.now() - told > 2500) { told = Date.now(); this.on.changed() }
+            await pace.end()
           })
           if (this.stopped) return
-          this.store.reconcile(accountId, role, r.uids, r.seen, a.syncFrom)
+          this.store.reconcile(accountId, role, r.uids, r.seen, since)
         }
       })
       if (this.stopped) return
       this.store.synced(accountId)
       this.status.set(accountId, { state: 'ok', error: '' })
       if (arrived.size) this.on.arrived([...arrived])
-      void this.sort()
+      this.after = this.dropOld().then(() => this.fillSearch()).then(() => this.sort())
     } catch (e) {
       if (!this.stopped && this.status.get(accountId)?.state !== 'signin') this.status.set(accountId, { state: 'error', error: (e as Error).message })
     }
   }
-  /** Sorts new mail with the local AI, one at a time, when there is one. */
+  /** Clears older email from this computer, a few conversations at a time. The mailbox is not touched. */
+  async dropOld() {
+    if (this.dropping) return
+    this.dropping = true
+    const pace = pacer()
+    let any = false
+    try { while (!this.stopped) { pace.begin(); if (!this.store.dropSome(5)) break; any = true; await pace.end() } } catch (e) { if (!this.stopped) console.error('Clearing old email paused:', (e as Error).message) } finally { this.dropping = false }
+    if (any && !this.stopped) this.on.changed()
+  }
+  /** Makes new conversations findable, a few at a time. */
+  async fillSearch() {
+    if (this.filling) return
+    this.filling = true
+    const pace = pacer()
+    try { while (!this.stopped) { pace.begin(); if (!this.store.indexSome(3)) return; await pace.end() } } catch (e) { if (!this.stopped) console.error('Search entries paused:', (e as Error).message) } finally { this.filling = false }
+  }
+  /** Sorts new mail with the local AI, one at a time, when there is one. It waits while the user needs the AI. */
   async sort() {
     if (this.sorting || this.stopped) return
     this.sorting = true
     try {
       if (!(await this.ai.status()).model) return
-      for (const t of this.store.unsorted(40)) {
-        const r = await this.ai.sort(t.text, this.store.labels())
+      for (const t of this.store.unsorted(limits().sort)) {
+        if (this.stopped || !this.calm()) return
+        const r = await this.ai.sort(t.text, this.store.labels(), t.look ? toDay(new Date()) : undefined)
         if (this.stopped) return
         this.store.setAiLabel(t.id, r?.labelId ?? null, r?.summary ?? '')
+        if (t.look) { this.store.noted(t.id, t.at); if (r?.found) this.on.found?.(t.id, r.found, t.text) }
         this.on.changed()
+        await sleep(this.quick ? 0 : limits().sortPause)
       }
     } catch (e) { if (!this.stopped) console.error('Sorting paused:', (e as Error).message) } finally { this.sorting = false }
   }
@@ -168,6 +197,6 @@ export class Mail {
     const t = this.store.thread(threadId)
     if (!t) throw new Error('That conversation is no longer here')
     const a = this.store.account(t.accountId)
-    return this.ai.draft({ conversation: this.store.conversation(threadId, 9000), facts: this.store.facts(threadId), wish: z.string().max(2000).parse(wish), style: a.style, me: a.name, to: t.name })
+    return this.ai.draft({ conversation: this.store.conversation(threadId, 9000), facts: this.store.facts(threadId), wish: z.string().max(2000).parse(wish), style: a.style || this.manner(), me: a.name, to: t.name })
   }
 }

@@ -11,6 +11,9 @@ export type NewsBox = 'top' | 'latest' | 'saved'
 export const HN = 'https://news.ycombinator.com/'
 /** Places to start from. Nothing is contacted until the user chooses it. */
 export const STARTERS: { group: string; name: string; url: string }[] = [
+  { group: 'World', name: 'BBC World', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
+  { group: 'World', name: 'Al Jazeera', url: 'https://www.aljazeera.com/xml/rss/all.xml' },
+  { group: 'World', name: 'The Daily Star', url: 'https://www.thedailystar.net/frontpage/rss.xml' },
   { group: 'Technology', name: 'Hacker News', url: HN },
   { group: 'Technology', name: 'Ars Technica', url: 'https://feeds.arstechnica.com/arstechnica/index' },
   { group: 'Technology', name: 'TechCrunch', url: 'https://techcrunch.com/feed/' },

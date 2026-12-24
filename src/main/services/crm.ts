@@ -7,8 +7,9 @@ import {
 import { toCsv } from '@shared/csv'
 import { addDays, dayLabel, daysBetween, toDay } from '@shared/dates'
 import { phoneKey, whatsappNumber } from '@shared/enquiry'
+import type { Papers } from '@shared/papers'
 import type { TodayData } from '@shared/types'
-import type { Db } from '../db/open'
+import { putSearch, type Db } from '../db/open'
 import { LIVE_CARDS, type Scored, type Store } from './store'
 
 type Row = Record<string, any>
@@ -247,6 +248,13 @@ export class Crm {
   deleteCard(cardId: string) { this.run('UPDATE cards SET deleted_at = ? WHERE id = ?', this.stamp(), id.parse(cardId)) }
   restoreCard(cardId: string) { this.run('UPDATE cards SET deleted_at = NULL WHERE id = ?', id.parse(cardId)) }
 
+  /** Everybody in a pipeline whose papers are not complete, the ones with the most missing first. */
+  papers(pipelineId?: string): Papers[] {
+    return this.listPipelines().filter((p) => !pipelineId || p.id === pipelineId).flatMap((p) => this.listCards(p.id).filter((c) => p.stages.find((s) => s.id === c.stageId)?.kind === 'open').map((c) => {
+      const l = this.all('SELECT * FROM card_checks WHERE card_id = ? ORDER BY position, rowid', c.id)
+      return { cardId: c.id, personId: c.person.id, name: c.person.name, pipelineId: p.id, pipeline: p.name, stage: p.stages.find((s) => s.id === c.stageId)!.name, missing: l.filter((k) => !k.done).map((k) => ({ id: k.id, name: k.name })), have: l.filter((k) => k.done).map((k) => k.name) }
+    })).filter((x) => x.missing.length).sort((a, b) => b.missing.length - a.missing.length || a.name.localeCompare(b.name))
+  }
   addCheck(cardId: string, name: string) {
     const c = this.needCard(cardId)
     this.run('INSERT INTO card_checks SELECT ?, ?, ?, 0, coalesce(max(position), -1) + 1 FROM card_checks WHERE card_id = ?', randomUUID(), c.id, z.string().trim().min(1, 'Name the item').max(200).parse(name), c.id)
@@ -324,8 +332,7 @@ export class Crm {
 
   // Search entries
   private putIndex(kind: string, ref: string, title: string, body: string) {
-    this.run('DELETE FROM search_index WHERE kind = ? AND ref = ?', kind, ref)
-    this.run('INSERT INTO search_index (kind, ref, title, body) VALUES (?, ?, ?, ?)', kind, ref, title, body)
+    putSearch(this.db, kind, ref, title, body)
   }
   private indexPerson(pid: string) {
     const p = this.one('SELECT * FROM people WHERE id = ?', pid)!

@@ -254,7 +254,127 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX blocks_day ON day_blocks(day);
   -- Suggestions the user does not want to see until a certain day.
   CREATE TABLE hushed (key TEXT PRIMARY KEY, until TEXT NOT NULL) WITHOUT ROWID;
+  `,
   `
+  -- What the user taught: several requests behind a few words, and what a correction said.
+  CREATE TABLE skills (id TEXT PRIMARY KEY, say TEXT NOT NULL, steps TEXT NOT NULL, is_on INTEGER NOT NULL DEFAULT 1, source TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL);
+  CREATE TABLE lessons (id TEXT PRIMARY KEY, kind TEXT NOT NULL, said_as TEXT NOT NULL, means TEXT NOT NULL, said TEXT NOT NULL, is_on INTEGER NOT NULL DEFAULT 1, times INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL);
+  `,
+  `
+  -- What the app learned from how the user works: real lengths, kept plans, and which suggestions were used.
+  CREATE TABLE work_starts (task_id TEXT PRIMARY KEY, at TEXT NOT NULL) WITHOUT ROWID;
+  CREATE TABLE work_times (task_id TEXT PRIMARY KEY, title TEXT NOT NULL, minutes INTEGER NOT NULL, hour INTEGER NOT NULL, day TEXT NOT NULL);
+  CREATE TABLE plan_days (day TEXT PRIMARY KEY, planned INTEGER NOT NULL, done INTEGER NOT NULL) WITHOUT ROWID;
+  CREATE TABLE day_stats (day TEXT PRIMARY KEY, asked INTEGER NOT NULL DEFAULT 0, fixed INTEGER NOT NULL DEFAULT 0, missed INTEGER NOT NULL DEFAULT 0, skills INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+  -- Every correction is also a test: what the same words have to do from now on.
+  CREATE TABLE checks (said TEXT PRIMARY KEY, tool TEXT NOT NULL, args TEXT NOT NULL, at TEXT NOT NULL, ok INTEGER NOT NULL DEFAULT 1);
+  -- Preparations that are done step by step, also over several days.
+  CREATE TABLE guides (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, steps TEXT NOT NULL, step INTEGER NOT NULL DEFAULT 0, done_at TEXT, updated_at TEXT NOT NULL);
+  CREATE TABLE hints (id TEXT PRIMARY KEY, key TEXT NOT NULL, kind TEXT NOT NULL, how TEXT NOT NULL, at TEXT NOT NULL);
+  `,
+  `
+  -- What was earned and spent, in whole cents.
+  CREATE TABLE money (id TEXT PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('in', 'out')), cents INTEGER NOT NULL CHECK (cents > 0), currency TEXT NOT NULL, category TEXT NOT NULL, chosen INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, deleted_at TEXT);
+  CREATE INDEX money_day ON money(day);
+  `,
+  `
+  -- Where each record is in the search index. Without this, every change had to look through the whole index.
+  DROP TRIGGER tasks_ai; DROP TRIGGER tasks_au; DROP TRIGGER tasks_ad; DROP TRIGGER notes_ai; DROP TRIGGER notes_au; DROP TRIGGER notes_ad;
+  DROP TRIGGER people_ad; DROP TRIGGER cards_ad; DROP TRIGGER threads_ad;
+  CREATE TABLE search_ref (kind TEXT NOT NULL, ref TEXT NOT NULL, row INTEGER NOT NULL, PRIMARY KEY (kind, ref)) WITHOUT ROWID;
+  CREATE TEMP TABLE search_old AS SELECT rowid AS row, kind, ref, title, body FROM search_index WHERE kind <> 'email';
+  DROP TABLE search_index;
+  CREATE VIRTUAL TABLE search_index USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize='trigram');
+  INSERT INTO search_index(rowid, kind, ref, title, body) SELECT row, kind, ref, title, body FROM search_old;
+  INSERT OR IGNORE INTO search_ref SELECT kind, ref, row FROM search_old;
+  DROP TABLE search_old;
+  -- Conversations are added to the search a little later, in small steps.
+  ALTER TABLE threads ADD COLUMN indexed INTEGER NOT NULL DEFAULT 0;
+  -- The last message that was looked through for things to do.
+  ALTER TABLE threads ADD COLUMN noted_at TEXT NOT NULL DEFAULT '';
+  CREATE INDEX threads_unindexed ON threads(last_at) WHERE indexed = 0;
+  CREATE TRIGGER tasks_ai AFTER INSERT ON tasks BEGIN
+    INSERT INTO search_index(kind, ref, title, body) VALUES ('task', new.id, new.title, new.details);
+    INSERT OR REPLACE INTO search_ref VALUES ('task', new.id, last_insert_rowid());
+  END;
+  CREATE TRIGGER tasks_au AFTER UPDATE OF title, details ON tasks BEGIN
+    UPDATE search_index SET title = new.title, body = new.details WHERE rowid = (SELECT row FROM search_ref WHERE kind = 'task' AND ref = new.id);
+  END;
+  CREATE TRIGGER tasks_ad AFTER DELETE ON tasks BEGIN
+    DELETE FROM search_index WHERE rowid = (SELECT row FROM search_ref WHERE kind = 'task' AND ref = old.id);
+    DELETE FROM search_ref WHERE kind = 'task' AND ref = old.id;
+    DELETE FROM links WHERE (from_kind = 'task' AND from_id = old.id) OR (to_kind = 'task' AND to_id = old.id);
+  END;
+  CREATE TRIGGER notes_ai AFTER INSERT ON notes BEGIN
+    INSERT INTO search_index(kind, ref, title, body) VALUES ('note', new.id, new.title, new.body || ' ' || new.tags);
+    INSERT OR REPLACE INTO search_ref VALUES ('note', new.id, last_insert_rowid());
+  END;
+  CREATE TRIGGER notes_au AFTER UPDATE OF title, body, tags ON notes BEGIN
+    UPDATE search_index SET title = new.title, body = new.body || ' ' || new.tags WHERE rowid = (SELECT row FROM search_ref WHERE kind = 'note' AND ref = new.id);
+  END;
+  CREATE TRIGGER notes_ad AFTER DELETE ON notes BEGIN
+    DELETE FROM search_index WHERE rowid = (SELECT row FROM search_ref WHERE kind = 'note' AND ref = old.id);
+    DELETE FROM search_ref WHERE kind = 'note' AND ref = old.id;
+    DELETE FROM links WHERE (from_kind = 'note' AND from_id = old.id) OR (to_kind = 'note' AND to_id = old.id);
+  END;
+  CREATE TRIGGER people_ad AFTER DELETE ON people BEGIN
+    DELETE FROM search_index WHERE rowid = (SELECT row FROM search_ref WHERE kind = 'person' AND ref = old.id);
+    DELETE FROM search_ref WHERE kind = 'person' AND ref = old.id;
+  END;
+  CREATE TRIGGER cards_ad AFTER DELETE ON cards BEGIN
+    DELETE FROM search_index WHERE rowid = (SELECT row FROM search_ref WHERE kind = 'card' AND ref = old.id);
+    DELETE FROM search_ref WHERE kind = 'card' AND ref = old.id;
+    DELETE FROM links WHERE (from_kind = 'card' AND from_id = old.id) OR (to_kind = 'card' AND to_id = old.id);
+  END;
+  CREATE TRIGGER threads_ad AFTER DELETE ON threads BEGIN
+    DELETE FROM search_index WHERE rowid = (SELECT row FROM search_ref WHERE kind = 'email' AND ref = old.id);
+    DELETE FROM search_ref WHERE kind = 'email' AND ref = old.id;
+  END;
+  `,
+  // Files that belong to a task, meeting, note or person
+  `
+  CREATE TABLE attachments (id TEXT PRIMARY KEY, kind TEXT NOT NULL, ref TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE INDEX attachments_of ON attachments (kind, ref);
+  CREATE TRIGGER attachments_task AFTER DELETE ON tasks BEGIN DELETE FROM attachments WHERE kind = 'task' AND ref = old.id; END;
+  CREATE TRIGGER attachments_note AFTER DELETE ON notes BEGIN DELETE FROM attachments WHERE kind = 'note' AND ref = old.id; END;
+  CREATE TRIGGER attachments_person AFTER DELETE ON people BEGIN DELETE FROM attachments WHERE kind = 'person' AND ref = old.id; END;
+  `,
+  // Projects, recorded meetings and paired phones
+  `
+  CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', done_at TEXT, deleted_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE project_parts (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, name TEXT NOT NULL, need INTEGER NOT NULL, have INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '');
+  CREATE INDEX project_parts_of ON project_parts (project_id);
+  CREATE TABLE project_log (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, at TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
+  CREATE INDEX project_log_of ON project_log (project_id, at);
+  CREATE TABLE recordings (id TEXT PRIMARY KEY, title TEXT NOT NULL, event_id TEXT, note_id TEXT, started_at TEXT NOT NULL, ended_at TEXT, text TEXT NOT NULL, result TEXT NOT NULL DEFAULT '', state TEXT NOT NULL);
+  CREATE TABLE phone_links (task_id TEXT PRIMARY KEY, remote_id TEXT NOT NULL, title TEXT NOT NULL, due TEXT NOT NULL, gone INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE phones (id TEXT PRIMARY KEY, name TEXT NOT NULL, secret TEXT NOT NULL, created_at TEXT NOT NULL, last_at TEXT NOT NULL);
+  `,
+  // Assignments and exams of a course, and the files that belong to them
+  `
+  ALTER TABLE topics ADD COLUMN target REAL;
+  CREATE TABLE course_work (id TEXT PRIMARY KEY, topic_id TEXT NOT NULL REFERENCES topics(id) ON DELETE CASCADE, kind TEXT NOT NULL, title TEXT NOT NULL, brief TEXT NOT NULL DEFAULT '', due_date TEXT, due_time TEXT, weight REAL, grade REAL, done_at TEXT, task_id TEXT, created_at TEXT NOT NULL, deleted_at TEXT);
+  CREATE INDEX course_work_of ON course_work (topic_id);
+  CREATE TABLE course_steps (work_id TEXT NOT NULL REFERENCES course_work(id) ON DELETE CASCADE, task_id TEXT NOT NULL, PRIMARY KEY (work_id, task_id));
+  -- With a course its open work goes too, and comes back with it.
+  CREATE TRIGGER topics_gone AFTER UPDATE OF deleted_at ON topics WHEN new.deleted_at IS NOT NULL AND old.deleted_at IS NULL BEGIN
+    UPDATE tasks SET deleted_at = new.deleted_at WHERE deleted_at IS NULL AND completed_at IS NULL AND id IN (SELECT task_id FROM course_work WHERE topic_id = new.id UNION SELECT s.task_id FROM course_steps s JOIN course_work w ON w.id = s.work_id WHERE w.topic_id = new.id);
+  END;
+  CREATE TRIGGER topics_back AFTER UPDATE OF deleted_at ON topics WHEN new.deleted_at IS NULL AND old.deleted_at IS NOT NULL BEGIN
+    UPDATE tasks SET deleted_at = NULL WHERE deleted_at = old.deleted_at AND id IN (SELECT task_id FROM course_work WHERE topic_id = new.id UNION SELECT s.task_id FROM course_steps s JOIN course_work w ON w.id = s.work_id WHERE w.topic_id = new.id);
+  END;
+  -- What is handed in needs no more steps. They open again together with it.
+  CREATE TRIGGER work_done AFTER UPDATE OF completed_at ON tasks WHEN new.completed_at IS NOT NULL AND old.completed_at IS NULL BEGIN
+    UPDATE tasks SET completed_at = new.completed_at WHERE completed_at IS NULL AND id IN (SELECT s.task_id FROM course_steps s JOIN course_work w ON w.id = s.work_id WHERE w.task_id = new.id);
+  END;
+  CREATE TRIGGER work_open AFTER UPDATE OF completed_at ON tasks WHEN new.completed_at IS NULL AND old.completed_at IS NOT NULL BEGIN
+    UPDATE tasks SET completed_at = NULL WHERE completed_at = old.completed_at AND id IN (SELECT s.task_id FROM course_steps s JOIN course_work w ON w.id = s.work_id WHERE w.task_id = new.id);
+  END;
+  CREATE TRIGGER attachments_topic AFTER DELETE ON topics BEGIN DELETE FROM attachments WHERE kind = 'topic' AND ref = old.id; END;
+  CREATE TRIGGER attachments_work AFTER DELETE ON course_work BEGIN DELETE FROM attachments WHERE kind = 'work' AND ref = old.id; END;
+  `,
+  // Which cloud AI wrote an answer. Empty when it was made on this computer.
+  `ALTER TABLE assistant_messages ADD COLUMN cloud TEXT NOT NULL DEFAULT '';`
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

@@ -1,3 +1,5 @@
+import { migrate } from '../src/main/db/migrations'
+import { keep, readDue } from '../src/main/services/mail-tasks'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -37,12 +39,12 @@ describe('with a mail server', () => {
   const asked: string[] = []
   const ai = { status: async () => ({ running: true, models: ['m'], model: 'm', setting: 'auto' }), sort: async (t: string, labels: any[]) => { asked.push(t); return { labelId: labels.find((l) => l.name === 'B2B partners')!.id, summary: 'Wants to partner' } } } as unknown as Ai
   const login = () => ({ email: ME, name: 'Sam', password: PASSWORD, imapHost: '127.0.0.1', imapPort: server.imapPort, smtpHost: '127.0.0.1', smtpPort: server.smtpPort })
-  const sync = async () => { await mail.sync(ms.accounts()[0]!.id); for (let i = 0; i < 100 && (mail as any).sorting; i++) await new Promise((r) => setTimeout(r, 10)) }
+  const sync = async () => { await mail.sync(ms.accounts()[0]!.id); await mail.after }
   const find = (s: string) => ms.list({ box: 'all' }).find((t) => t.subject.includes(s))!
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'asistoo-')); db = openApp(join(dir, 'a.db'), { raw: Buffer.alloc(32, 5) }); arrived = []; asked.length = 0
     store = new Store(db); crm = new Crm(db, store); ms = new MailStore(db); server = await startServers()
-    mail = new Mail(ms, box, ai, { changed() {}, arrived: (ids) => arrived.push(...ids) })
+    mail = new Mail(ms, box, ai, { changed() {}, arrived: (ids) => arrived.push(...ids) }, undefined, undefined, true)
     const students = crm.createPipeline('students'); crm.createPipeline('partners')
     crm.createCard({ pipelineId: students, person: { name: 'Nadia Khan', email: 'Nadia@example.com' } })
     crm.createCard({ pipelineId: students, person: { name: 'Li', email: 'li@example.com' } })
@@ -56,13 +58,13 @@ describe('with a mail server', () => {
     expect(t('contact form')[0]).toBe('Tania Akter'); expect(find('contact form')).toMatchObject({ isForm: true, email: 'tania@example.com', state: 'reply' })
     expect(t('Partnership')).toEqual(['Agency', 'reply', 'B2B partners'])
     expect(t('Big sale')).toEqual(['News', 'none', 'Newsletters'])
-    expect(t('Old question')[1]).toBe('none')
+    expect(find('Old question')).toBeUndefined() // only the last days are fetched
     expect(t('Your offer')).toEqual(['Li', 'waiting', null])
     expect(asked.some((a) => a.includes('Everything must go'))).toBe(false)
     expect(ms.attention().items.map((i) => [i.email!.name, i.reason]).sort()).toEqual([['Agency', 'Unanswered 1 day'], ['Li', 'No reply for 5 days'], ['Nadia Khan', 'Unanswered 2 days'], ['Tania Akter', 'New enquiry']])
     expect(arrived).toEqual([]) // the first download is not news
     expect(store.search('commission').map((h) => h.kind)).toEqual(['email'])
-    const n = ms.counts(); await sync(); expect(ms.counts()).toEqual(n); expect(ms.list({ box: 'all' })).toHaveLength(6)
+    const n = ms.counts(); await sync(); expect(ms.counts()).toEqual(n); expect(ms.list({ box: 'all' })).toHaveLength(5)
   })
   it('rejects a wrong password and stores the right one sealed', async () => {
     await expect(mail.connect({ ...login(), password: 'wrong' })).rejects.toThrow(/did not accept/)
@@ -112,4 +114,34 @@ describe('with a mail server', () => {
     for (const t of ['threads', 'emails', 'drafts']) expect(db.prepare(`SELECT count(*) n FROM ${t}`).get()).toEqual({ n: 0 })
     expect(store.search('commission')).toEqual([])
   })
+})
+
+describe('tasks and notes from email', () => {
+  const now = () => new Date(2026, 11, 21, 9)
+  const open = () => { const db = new (openApp(join(mkdtempSync(join(tmpdir(), 'asistoo-')), 'a.db'), { raw: Buffer.alloc(32, 5) }).constructor as any)(':memory:') as Db; migrate(db); return db }
+  const letter = (uid: number, days: number, x: object = {}) => ({ uid, messageId: `<${uid}@x>`, refs: [], threadKey: `t${uid}`, from: { name: 'Ana', email: 'ana@example.com' }, replyTo: '', to: [ME], cc: [], subject: `Letter ${uid}`, date: new Date(now().getTime() - days * 864e5), text: 'Please send the signed contract by 23 December. The fee is RM 500.', seen: false, auto: false, invite: false, files: [], ...x })
+  const begin = () => { const db = open(), store = new Store(db, now), mailStore = new MailStore(db, now), acc = mailStore.addAccount({ email: ME, name: 'Sam', imapHost: 'x', imapPort: 1, smtpHost: 'x', smtpPort: 1 }, Buffer.from('x')); return { db, store, mailStore, acc, now } }
+  it('keeps five days, and what still matters', () => {
+    const p = begin(), { mailStore: m, store, db } = p
+    for (const [u, d] of [[1, 1], [2, 5], [3, 9], [4, 20], [5, 20]] as const) m.add(p.acc, 'inbox', letter(u, d) as any, false)
+    m.add(p.acc, 'sent', letter(6, 12, { from: { name: 'Sam', email: ME }, to: ['li@example.com'] }) as any, false); m.add(p.acc, 'sent', letter(7, 40, { from: { name: 'Sam', email: ME }, to: ['li@example.com'] }) as any, false)
+    const tid = (s: string) => m.list({ box: 'all' }).find((t) => t.subject === s)!.id
+    keep(p, tid('Letter 4'), { todo: 'Send the signed contract', due: '', note: '' }, 'Please send the signed contract'); m.saveDraft({ accountId: p.acc, threadId: tid('Letter 5'), to: 'x', cc: '', subject: 's', body: 'b', remindDays: null })
+    while (m.dropSome(1)); expect(m.list({ box: 'all' }).map((t) => t.subject).sort()).toEqual(['Letter 1', 'Letter 2', 'Letter 4', 'Letter 5', 'Letter 6'])
+    store.setTaskDone(store.listTasks('open')[0]!.id, true); while (m.dropSome(1)); expect(m.list({ box: 'all' }).some((t) => t.subject === 'Letter 4')).toBe(false)
+    m.setDays(30); expect(m.since()).toBe('2026-11-21'); expect(() => m.setDays(0)).toThrow(/at least 1/); db.close()
+  })
+  it('writes down what an email asks for, once, and nothing that it does not say', () => {
+    const p = begin(), { mailStore: m, store, db } = p, text = letter(1, 0).text; m.add(p.acc, 'inbox', letter(1, 0) as any, false)
+    const [u] = m.unsorted(5), f = { todo: 'Send the signed contract to Ana', due: '2026-12-23', note: 'The fee is RM 500' }; expect(u!.look).toBe(true)
+    keep(p, u!.id, f, text); expect(store.listTasks('open')).toMatchObject([{ title: 'Send the signed contract to Ana', dueDate: '2026-12-23', details: 'From an email by Ana: Letter 1' }])
+    const notes = () => store.listNotes().map((n) => store.getNote(n.id)!.body); expect(notes()).toEqual([expect.stringContaining('RM 500')])
+    keep(p, u!.id, f, text); expect([store.listTasks('open').length, notes().length]).toEqual([1, 1])
+    keep(p, u!.id, { todo: '', due: '', note: 'The new fee is RM 650' }, 'The new fee is RM 650'); expect(notes()[0]).toMatch(/RM 500[^]*RM 650/)
+    store.setTaskDone(store.listTasks('open')[0]!.id, true)
+    for (const todo of ['Reply to Ana', 'none', '', 'Buy seventeen elephants tomorrow']) keep(p, u!.id, { todo, due: '', note: 'nothing' }, text); expect(store.listTasks('open')).toEqual([])
+    m.setAiLabel(u!.id, m.labels()[0]!.id, 's'); m.noted(u!.id, u!.at); expect(m.unsorted(5)).toEqual([])
+    m.add(p.acc, 'inbox', letter(2, -0.01, { threadKey: 't1' }) as any, false); expect(m.unsorted(5).map((x) => x.look)).toEqual([true]); m.setSetting('mail_tasks', 'off'); expect(m.unsorted(5)).toEqual([]); db.close()
+  })
+  it('only takes a day that fits the email', () => { expect([['2026-12-23', 'by 23 December'], ['2026-12-22', 'tomorrow'], ['2026-12-20', 'by 20 December'], ['2026-12-30', 'soon'], ['2026-02-31', '31'], ['x', ''], ['2024-12-23', 'Send it by 23 December, please'], ['', 'It is due tomorrow. Thanks'], ['', 'book the room before Friday.'], ['', 'by the 5th of January 2027'], ['', 'by Monday. Or before 3 January']].map(([d, t]) => readDue(d!, t!, '2026-12-21'))).toEqual(['2026-12-23', '2026-12-22', null, null, null, null, '2026-12-23', '2026-12-22', '2026-12-25', '2027-01-05', null]) })
 })

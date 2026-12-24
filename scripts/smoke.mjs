@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
 import { _electron } from 'playwright-core'
+import { until } from './until.mjs'
 import { echo } from './echo.mjs'
 import { CLIENT, startGoogle } from '../tests/google-server.mjs'
+import { startCloud } from '../tests/cloud-server.mjs'
 import { startOllama } from '../tests/ollama-server.mjs'
 import { startNews } from '../tests/news-server.mjs'
 import { eml, ME, PASSWORD, startServers } from '../tests/mail-servers.mjs'
@@ -17,7 +19,7 @@ const shots = process.argv[2]
 const data = mkdtempSync(join(tmpdir(), 'asistoo-smoke-'))
 const server = await startServers(), google = await startGoogle(), news = await startNews()
 // Spoken tests need a Mac and a downloaded speech model: SMOKE_VOICE=/path/to/ggml-large-v3-turbo-q5_0.bin
-const speech = process.env.SMOKE_VOICE, wav = join(data, 'say.wav')
+const speech = (process.env.SMOKE_VOICE && (process.env.SMOKE_VOICE.endsWith('.bin') ? process.env.SMOKE_VOICE : join(process.env.SMOKE_VOICE, 'ggml-large-v3-turbo-q5_0.bin'))), wav = join(data, 'say.wav')
 // The generated speech takes the place of the microphone, so the test never asks for or uses the real one.
 const utter = async (talk, words, voice = 'Daniel') => {
   execFileSync('say', ['-v', voice, '-o', wav, '--data-format=LEI16@48000', words])
@@ -32,8 +34,8 @@ const utter = async (talk, words, voice = 'Daniel') => {
 }
 const launch = (more = {}) => _electron.launch({ args: ['.', '--use-mock-keychain', '--mute-audio', '--use-fake-device-for-media-stream'], env: { ...process.env, ASISTOO_UNSEEN: '1', ASISTOO_COMPUTER: 'stand-in', ASISTOO_DATA_DIR: data, ASISTOO_GOOGLE_URL: google.url, ASISTOO_NEWS_URL: news.url, ...more } })
 const errors = []
-const guideData = mkdtempSync(join(tmpdir(), 'asistoo-guide-')), ollama = await startOllama()
-let app = await launch({ ASISTOO_DATA_DIR: guideData, ASISTOO_OLLAMA_URL: ollama.url })
+const guideData = mkdtempSync(join(tmpdir(), 'asistoo-guide-')), ollama = await startOllama(), cloud = await startCloud()
+let app = await launch({ ASISTOO_DATA_DIR: guideData, ASISTOO_OLLAMA_URL: ollama.url, ASISTOO_CLOUD_URL: cloud.url })
 let page = await app.firstWindow()
 const watch = () => { page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) }) }
 const shot = async (name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }) }
@@ -58,8 +60,12 @@ try {
   ollama.go()
   await page.getByText('Ollama is running, using qwen3.5:2b').waitFor()
   await app.close()
-  app = await launch({ ASISTOO_DATA_DIR: guideData, ASISTOO_OLLAMA_URL: ollama.url }); page = await app.firstWindow()
+  app = await launch({ ASISTOO_DATA_DIR: guideData, ASISTOO_OLLAMA_URL: ollama.url, ASISTOO_CLOUD_URL: cloud.url }); page = await app.firstWindow()
   await title('Local AI') // the guide continues where it was
+  await next(); await title('Cloud AI'); await page.getByText('What stays on this computer').waitFor(); await shot('02b-guide-cloud')
+  await page.getByLabel('API key').fill('wrong-key-123'); await page.getByRole('button', { name: 'Connect', exact: true }).click(); await page.getByText('did not accept this key').waitFor()
+  await page.getByLabel('API key').fill(cloud.key); await page.getByRole('button', { name: 'Connect', exact: true }).click(); await page.getByText(/NVIDIA is connected, using/).waitFor(); await shot('02c-guide-cloud-on')
+  if ((await page.content()).includes(cloud.key)) throw new Error('The key is shown')
   await next(); await title('Email')
   await page.getByRole('button', { name: 'Another service' }).click()
   await page.getByLabel('Email address').fill(ME); await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
@@ -87,7 +93,14 @@ try {
   await page.getByRole('button', { name: 'Open the setup guide' }).click(); await title('Welcome to Asistoo')
   await page.getByRole('button', { name: 'Close the guide' }).click()
   await page.getByLabel('Add a task', { exact: true }).waitFor()
-  await app.close(); await ollama.stop()
+  // A general question goes to the cloud, one about the user does not.
+  const sentBefore = cloud.asked.length
+  const far = await page.evaluate(() => window.asistoo.askAssistant('Why does the moon change its shape?'))
+  if (!far.cloud && !(await page.evaluate(() => window.asistoo.assistant())).messages.at(-1).cloud) throw new Error('The cloud did not answer')
+  await page.evaluate(() => window.asistoo.askAssistant('Which of my students wait for an answer?').catch(() => {}))
+  if (cloud.asked.length !== sentBefore + 1) throw new Error('A private question was sent')
+  await command('settings'); await page.getByText('What was sent lately').click(); await page.getByText('Why does the moon change its shape?').waitFor(); await page.getByRole('heading', { name: 'Cloud AI' }).scrollIntoViewIfNeeded(); await shot('07b-cloud-settings')
+  await app.close(); await ollama.stop(); await cloud.stop()
 
   app = await launch(); page = await app.firstWindow(); watch()
   await page.getByRole('button', { name: 'Skip the setup' }).click()
@@ -522,7 +535,7 @@ try {
   await page.getByText('Added to your library').waitFor()
   await page.getByLabel('likes of How I plan my whole week in one hour on LinkedIn').fill('1,250')
   await page.getByLabel('likes of How I plan my whole week in one hour on LinkedIn').press('Enter')
-  await page.waitForFunction(async () => (await window.asistoo.postResults()).some((p) => p.platform === 'LinkedIn' && p.likes === 1250))
+  await until(page, async () => (await window.asistoo.postResults()).some((p) => p.platform === 'LinkedIn' && p.likes === 1250))
   await shot('55-content-results')
   await page.getByRole('button', { name: 'Library', exact: true }).click()
   await page.getByLabel('New line').fill('Nobody told me this before I moved.')
@@ -570,7 +583,7 @@ try {
   await command('settings')
   await page.getByLabel('Review my day', { exact: true }).click()
   await page.getByLabel('Plan my day time').fill('07:15')
-  await page.waitForFunction(async () => { const t = await window.asistoo.getDayTimes(); return t.evening === null && t.morning === '07:15' })
+  await until(page, async () => { const t = await window.asistoo.getDayTimes(); return t.evening === null && t.morning === '07:15' })
   await page.getByRole('heading', { name: 'Daily reminders' }).scrollIntoViewIfNeeded()
   await shot('46-day-settings')
 
@@ -610,7 +623,7 @@ try {
   await shot('65-routines')
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   await page.getByRole('heading', { name: 'Content', exact: true }).waitFor()
-  await page.waitForFunction(async () => !(await window.asistoo.assistant()).busy)
+  await until(page, async () => !(await window.asistoo.assistant()).busy)
   assert.deepEqual((await did()).slice(2), ['volume 0', 'open /x/Recorder.app'])
   await command('assistant')
   await page.getByRole('button', { name: 'Names', exact: true }).click()
@@ -649,26 +662,27 @@ try {
       symlinkSync(kokoro, join(data, 'speech', 'kokoro'))
       for (const [words, match] of [['Good morning. You have two meetings today.', /good morning.*two meetings/i], ['Three students are waiting for a reply from Uniapply.', /three students are waiting for a reply/i], ['Call Nusrat Chowdhury and Tania on 17 Dec at 4:30 PM.', /nus.*ch.*dh.*tan.*(17|seventeen).*4.30/i], ['Opened Calendar.', /opened calendar/i], ['The fee is $1,250 and 80% is paid.', /1,?250.*80/i]]) { const r = await echo(page, words); console.log(`Said: ${words}\n  ${r.ms} ms for ${r.seconds} s, heard: ${r.heard}`); assert.match(r.heard, match) }
       assert.equal((await echo(page, 'আগামীকাল')).heard, null)
-      await page.evaluate(() => window.asistoo.setVoice({ speak: true }))
+      // Counts sentences, so without the extra words of the warm character.
+      await page.evaluate(async () => { await window.asistoo.saveCompanion({ style: 'plain' }); await window.asistoo.setVoice({ speak: true }) })
       talk.on('console', (m) => notes.push(m.text()))
       await talk.evaluate(() => { window.played = []; for (const k of ['pointerdown', 'keydown']) window.addEventListener(k, (e) => console.log(k, e.key ?? '', e.target.tagName, Math.round(performance.now())), true); window.asistoo.onTalk(() => console.log('talk event')); const start = AudioBufferSourceNode.prototype.start, stop = AudioBufferSourceNode.prototype.stop; AudioBufferSourceNode.prototype.start = function () { window.played.push(this.buffer.duration); return start.call(this) }; AudioBufferSourceNode.prototype.stop = function () { window.played.push('stop'); return stop.call(this) } })
-      const type = async (t) => { await talk.getByLabel('Your request').fill(t); await talk.keyboard.press('Enter') }
+      const type = async (t) => { const keys = talk.getByRole('button', { name: 'Type', exact: true }); if (await keys.isVisible()) await keys.click(); await talk.getByLabel('Your request').fill(t); await talk.keyboard.press('Enter') }
       await type('open calendar'); await talk.getByLabel('Stop reading aloud').waitFor()
       if (shots) await talk.screenshot({ path: join(shots, '69-speaking.png') })
       await talk.getByLabel('Stop reading aloud').waitFor({ state: 'detached', timeout: 15_000 })
       assert.equal((await talk.evaluate(() => window.played)).filter((x) => x !== 'stop').length, 1, notes.join('; '))
       await type('open tasks'); await talk.waitForFunction(() => window.played.length === 2); await talk.getByLabel('Stop reading aloud').click()
       assert.equal(await talk.evaluate(() => window.played.at(-1)), 'stop')
-      // A conversation: after a spoken answer it listens again, and stops by itself when nothing is said.
+      // While it does not know the voice of its owner, it only listens on after a question. Going on with a known voice is checked in smoke-stop.mjs.
       await page.evaluate(() => window.asistoo.setVoice({ follow: true, speak: true }))
       await talk.evaluate(() => { window.played = [] })
       await utter(talk, 'What time is it?'); await page.evaluate(() => window.asistoo.closeTalk()); await page.evaluate(() => window.asistoo.openTalk())
       await talk.getByText("It's").waitFor({ timeout: 30_000 })
-      await utter(talk, 'Open the calendar', 'Rishi')
-      await talk.getByText('Opened Calendar').waitFor({ timeout: 30_000 })
+      await talk.getByLabel('Stop reading aloud').waitFor({ state: 'detached', timeout: 15_000 }); await talk.waitForTimeout(1500)
+      assert.equal(await talk.getByText('Listening', { exact: true }).count(), 0)
       await talk.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream })
-      await talk.getByText('Listening', { exact: true }).waitFor({ timeout: 30_000 })
-      await talk.getByText('Asistoo', { exact: true }).waitFor({ timeout: 30_000 }); await talk.getByText('Opened Calendar').waitFor()
+      await type("hello, what's up?"); await talk.getByText(/What would you like to do|Shall I/).first().waitFor(); await talk.keyboard.press('Escape')
+      await type('open calendar'); await talk.getByText('Opened Calendar').waitFor()
       await page.evaluate(() => window.asistoo.setVoice({ speak: false, follow: false }))
       await command('assistant'); await page.getByRole('button', { name: 'Voice', exact: true }).click()
       await page.getByRole('combobox', { name: /^Voice/ }).selectOption('emma'); await page.getByLabel('Speed').selectOption('1.15')

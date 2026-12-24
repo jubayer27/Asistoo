@@ -2,6 +2,7 @@ import { ArrowLeft, ExternalLink, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { LOG_KINDS, type CardDetail, type Field, type LogKind, type Pipeline } from '@shared/crm'
 import { dayLabel, timeLabel, toDay, toTime } from '@shared/dates'
+import { Attached } from '../components/Attached'
 import { SaveField } from '../components/form'
 import { NewCard, ValueInput } from '../components/NewCard'
 import { ContactButtons, PersonForm, PersonMail, PersonMeetings } from '../components/PersonForm'
@@ -57,6 +58,7 @@ function Detail({ card, pipeline }: { card: CardDetail; pipeline: Pipeline }) {
           </section>
           <PersonMeetings id={card.person.id} />
           <PersonMail email={card.person.email} />
+          <section><h2>Files</h2><Attached kind="person" id={card.person.id} /></section>
           <section><h2>History</h2>
             <form className="log-form" onSubmit={async (e) => { e.preventDefault(); await ui.run(async () => { await api.addLog(card.id, kind, text); setText('') }) }}>
               <textarea rows={2} aria-label="What happened" placeholder="What happened? You can paste a message here." value={text} onChange={(e) => setText(e.target.value)} />
@@ -75,6 +77,8 @@ function Detail({ card, pipeline }: { card: CardDetail; pipeline: Pipeline }) {
             {card.checks.map((k) => <div key={k.id} className="check-row"><label><input type="checkbox" className="box" checked={k.done} onChange={(e) => { const done = e.target.checked; void ui.run(() => api.setCheck(k.id, done)) }} /><span className={k.done ? 'struck' : ''}>{k.name}</span></label>
               <button className="icon" aria-label={`Remove ${k.name}`} onClick={() => ui.run(() => api.deleteCheck(k.id))}><X size={13} /></button></div>)}
             <form className="mini" onSubmit={(e) => { e.preventDefault(); void ui.run(async () => { await api.addCheck(card.id, item); setItem('') }) }}><input aria-label="Add a checklist item" placeholder="Add an item" maxLength={200} value={item} onChange={(e) => setItem(e.target.value)} />{item.trim() && <button className="btn small">Add</button>}</form>
+            {card.checks.some((k) => !k.done) && <div className="tools left"><button className="btn small" title="Opens WhatsApp with a message. You send it yourself." onClick={() => ui.run(() => api.askPapers(card.id))}>Ask for the missing ones</button>
+              <button className="btn small" title="Reads the files attached to this person and compares them with the list" onClick={() => ui.run(async () => { ui.go('assistant'); await api.askAssistant(`check the documents of ${card.person.name}`) })}>Check attached files</button></div>}
           </section>
           <section><h2>Contact</h2><PersonForm person={card.person} /></section>
           <section><h2>Also in</h2>

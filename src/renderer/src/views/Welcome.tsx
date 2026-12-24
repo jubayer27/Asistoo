@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { TEMPLATES } from '@shared/crm'
 import { STEP_NAMES, type SetupState, type SetupStep } from '@shared/setup'
 import { Voice } from '../components/AssistantSetup'
+import { CloudAiSetup, useCloud } from '../components/CloudAi'
 import { GoogleCalendar } from '../components/CalendarSettings'
 import { Connect } from '../components/Connect'
 import { SaveField } from '../components/form'
@@ -10,17 +11,17 @@ import { LocalAiSetup, useLocalAi } from '../components/LocalAi'
 import { api, mac, useLive, useUi } from '../lib'
 import { DaySettings } from './Settings'
 
-const TITLES: Record<SetupStep, string> = { start: 'Start', ai: 'Local AI', email: 'Email', calendar: 'Calendar', voice: 'Voice', reminders: 'Reminders', ready: 'Ready' }
+const TITLES: Record<SetupStep, string> = { start: 'Start', ai: 'Local AI', cloud: 'Cloud AI', email: 'Email', calendar: 'Calendar', voice: 'Voice', reminders: 'Reminders', ready: 'Ready' }
 
 /** The guided setup. Every page can be skipped, and everything in it can be changed later in Settings. */
 export function Welcome({ state }: { state: SetupState }) {
   const ui = useUi(), [step, setStep] = useState<SetupStep>(state.done ? 'start' : state.step), at = STEP_NAMES.indexOf(step), [picked, setPicked] = useState<string[]>([]), [adding, setAdding] = useState(false)
-  const ai = useLocalAi(), accounts = useLive(() => api.mailAccounts(), []), cal = useLive(() => api.calendarSetup(), []), voice = useLive(() => api.voiceSetup(), [])
+  const ai = useLocalAi(), far = useCloud(), accounts = useLive(() => api.mailAccounts(), []), cal = useLive(() => api.calendarSetup(), []), voice = useLive(() => api.voiceSetup(), [])
   const title = useRef<HTMLHeadingElement>(null), first = useRef(true)
   useEffect(() => { if (first.current) first.current = false; else title.current?.focus() }, [step])
-  if (!ai || !accounts || !cal || !voice) return null
+  if (!ai || !far || !accounts || !cal || !voice) return null
   const hasVoice = voice.models.some((m) => m.ready)
-  const done: Record<SetupStep, boolean> = { start: ui.pipelines.length > 0, ai: !!ai.model, email: accounts.length > 0, calendar: cal.accounts.length > 0, voice: hasVoice && voice.mic === 'ok', reminders: !!state.atLogin, ready: false }
+  const done: Record<SetupStep, boolean> = { start: ui.pipelines.length > 0, ai: !!ai.model, cloud: far.on, email: accounts.length > 0, calendar: cal.accounts.length > 0, voice: hasVoice && voice.mic === 'ok', reminders: !!state.atLogin, ready: false }
   // What was chosen on the first page is made once, also when the user goes back and forth.
   const make = async () => { for (const k of picked) if (!ui.pipelines.some((p) => p.name === TEMPLATES[k]!.name)) await api.createPipeline(k); setPicked([]) }
   const go = (to: SetupStep) => ui.run(async () => { await make(); if (!state.done) await api.saveSetup(to, false); setStep(to) })
@@ -37,6 +38,7 @@ export function Welcome({ state }: { state: SetupState }) {
             <div className="templates">{Object.entries(TEMPLATES).filter(([k]) => k !== 'blank').map(([k, t]) => { const has = ui.pipelines.some((p) => p.name === t.name), chosen = has || picked.includes(k); return <button key={k} aria-pressed={chosen} disabled={has} onClick={() => setPicked((l) => (chosen ? l.filter((x) => x !== k) : [...l, k]))}><b>{t.name}{chosen && <Check size={15} />}</b><span>{t.about}</span></button> })}</div></section>
           <Country /><Backup /></>}
         {step === 'ai' && <><header className="head"><h1 ref={title} tabIndex={-1}>Local AI</h1><p>An AI model on your own computer can sort your email, draft replies and carry out spoken commands. It is free, works offline and sends nothing to an online AI service. Asistoo also works without it.</p></header><section><LocalAiSetup ai={ai} /></section></>}
+        {step === 'cloud' && <><header className="head"><h1 ref={title} tabIndex={-1}>Cloud AI</h1><p>Optional. A bigger AI model on the internet can answer general questions and do web research faster and better. You use your own free key, and private things stay with the AI on this computer.</p></header><section><CloudAiSetup state={far} /></section></>}
         {step === 'email' && <><header className="head"><h1 ref={title} tabIndex={-1}>Email</h1><p>See who waits for a reply and answer from here. Asistoo never sends or deletes an email by itself.</p></header>
           <section>{accounts.map((a) => <p key={a.id} className="good"><Check size={16} />{a.email} is connected</p>)}{!accounts.length || adding ? <Connect done={() => setAdding(false)} /> : <button className="btn small" onClick={() => setAdding(true)}>Add another account</button>}</section></>}
         {step === 'calendar' && <><header className="head"><h1 ref={title} tabIndex={-1}>Calendar</h1><p>The calendar already works on this computer. Connect Google if you want to see the same events on your phone.</p></header><GoogleCalendar /></>}
@@ -47,7 +49,7 @@ export function Welcome({ state }: { state: SetupState }) {
           {state.atLogin !== null && <section><h2>Opening</h2><label className="tick"><input type="checkbox" className="box" checked={state.atLogin} onChange={(e) => { const on = e.target.checked; void ui.run(() => api.setAtLogin(on)) }} />Open Asistoo when I log in to this computer</label></section>}
           <DaySettings /></>}
         {step === 'ready' && <><header className="head"><h1 ref={title} tabIndex={-1}>{state.done ? 'Your setup' : 'You are ready to start'}</h1><p>You can open this guide again from Settings.</p></header>
-          <section className="setup-summary">{([['start', done.start ? ui.pipelines.map((p) => p.name).join(', ') : 'None yet'], ['ai', ai.model ? `Using ${ai.model}` : 'Not set up, so sorting, drafts and spoken commands are limited'], ['email', accounts.map((a) => a.email).join(', ') || 'Not connected'], ['calendar', cal.accounts.map((a) => a.email).join(', ') || 'On this computer only'],
+          <section className="setup-summary">{([['start', done.start ? ui.pipelines.map((p) => p.name).join(', ') : 'None yet'], ['ai', ai.model ? `Using ${ai.model}` : 'Not set up, so sorting, drafts and spoken commands are limited'], ['cloud', far.on ? `${far.providerName}, using ${far.model}` : 'Not connected. Everything stays on this computer.'], ['email', accounts.map((a) => a.email).join(', ') || 'Not connected'], ['calendar', cal.accounts.map((a) => a.email).join(', ') || 'On this computer only'],
             ['voice', done.voice ? 'Ready' : !hasVoice ? 'No speech model yet' : 'The microphone is not allowed yet']] as [SetupStep, string][]).map(([s, text]) => <div key={s} className="routine">{done[s] ? <Check size={16} /> : <Minus size={16} />}<div><b>{s === 'start' ? 'Pipelines' : TITLES[s]}</b><small>{text}</small></div><button className="link" aria-label={`${done[s] ? 'Change' : 'Set up'} ${s === 'start' ? 'Pipelines' : TITLES[s]}`} onClick={() => go(s)}>{done[s] ? 'Change' : 'Set up'}</button></div>)}</section></>}
       </div></main>
       <footer>{at > 0 && <button className="btn" onClick={() => go(STEP_NAMES[at - 1]!)}><ArrowLeft size={15} />Back</button>}<span className="grow" />

@@ -1,7 +1,7 @@
 import { X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
-interface Props { value: string; save: (v: string) => unknown; label: string; multiline?: boolean; type?: string; placeholder?: string; list?: string; maxLength?: number; bare?: boolean; className?: string; rows?: number }
+interface Props { value: string; save: (v: string) => unknown; label: string; multiline?: boolean; type?: string; placeholder?: string; list?: string; maxLength?: number; bare?: boolean; className?: string; rows?: number; min?: number; max?: number; step?: string }
 /** A text field that saves when you leave it, press Enter, or the screen goes away. */
 export function SaveField({ value, save, label, multiline, bare, className, rows, ...rest }: Props) {
   const [text, setText] = useState(value)

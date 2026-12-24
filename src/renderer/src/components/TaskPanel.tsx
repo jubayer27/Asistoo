@@ -2,6 +2,7 @@ import { FileText, Trash2, UserRound, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Priority, Repeat, Task, TaskPatch } from '@shared/types'
 import { api, useLive, useUi } from '../lib'
+import { Attached } from './Attached'
 import { Check, PRIORITY } from './TaskRow'
 
 const REPEATS: [Repeat, string][] = [['none', 'Does not repeat'], ['daily', 'Every day'], ['weekdays', 'Every weekday'], ['weekly', 'Every week'], ['monthly', 'Every month']]
@@ -62,6 +63,7 @@ function Fields({ task, close }: { task: Task; close: () => void }) {
       {task.card && <button className="linked" onClick={() => ui.openCard(task.card!.id)}><UserRound size={15} /><span>{task.card.name}</span></button>}
       {note && <button className="linked" onClick={() => ui.openNote(note.id)}><FileText size={15} /><span>{note.title || 'Untitled note'}</span></button>}
       <label className="details">Details<textarea value={details} placeholder="Anything you need to remember for this task" onChange={(e) => setDetails(e.target.value)} onBlur={saveText} /></label>
+      <Attached kind="task" id={task.id} />
       <button className="btn quiet danger" onClick={remove}><Trash2 size={15} />Delete task</button>
     </>
   )

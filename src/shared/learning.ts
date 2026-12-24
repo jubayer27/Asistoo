@@ -7,8 +7,8 @@ export interface Topic { id: string; name: string; goal: string; status: TopicSt
 export interface Resource { id: string; title: string; url: string; done: boolean }
 export interface Recall { id: string; topicId: string; topic: string; front: string; back: string; step: number; due: string }
 export interface Session { id: string; day: string; minutes: number; note: string }
-export interface TopicDetail extends Topic { notes: string; list: Resource[]; recall: Recall[]; sessions: Session[] }
-export interface TopicInput { id?: string; name?: string; goal?: string; status?: TopicStatus; weeklyMinutes?: number; notes?: string }
+export interface TopicDetail extends Topic { notes: string; /** The grade to reach, in percent. */ target: number | null; list: Resource[]; recall: Recall[]; sessions: Session[] }
+export interface TopicInput { id?: string; name?: string; goal?: string; status?: TopicStatus; weeklyMinutes?: number; notes?: string; target?: number | null }
 export interface Studying { topicId: string; topic: string; startedAt: string }
 export interface LearningHome { topics: Topic[]; due: number; studying: Studying | null }
 export type Grade = 'again' | 'good' | 'easy'

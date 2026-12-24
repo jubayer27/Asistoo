@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { TEMPLATES, type CardRef } from '@shared/crm'
-import { addDays, daysBetween, toDay } from '@shared/dates'
+import { addDays, daysBetween, fromDay, toDay } from '@shared/dates'
 import { parseEnquiry } from '@shared/enquiry'
 import { splitQuoted, type Draft, type MailAccount, type MailBox, type MailCounts, type MailLabel, type MailMessage, type MailTemplate, type ThreadDetail, type ThreadRow } from '@shared/mail'
-import type { Db } from '../db/open'
+import { putSearch, type Db } from '../db/open'
 import type { Incoming, Role } from './mail-client'
 import { LIVE_CARDS, type Scored } from './store'
 
@@ -20,6 +20,9 @@ const FOLLOW_UP = 3
 const STATE = `CASE WHEN t.last_at <= t.handled_at OR t.auto = 1 OR t.contact_email = a.email THEN 'none'
   WHEN t.last_mine = 0 AND t.in_inbox = 1 THEN 'reply' WHEN t.last_mine = 1 AND t.last_at > @waitFrom THEN 'waiting' ELSE 'none' END`
 
+/** Somebody else wrote last, and the user has not dealt with it. */
+const LOOK = `last_mine = 0 AND in_inbox = 1 AND noted_at < last_at AND handled_at < last_at AND contact_email NOT IN (SELECT email FROM accounts)`
+
 export class MailStore {
   constructor(private db: Db, private now: () => Date = () => new Date()) {}
   private all(sql: string, ...args: unknown[]) { return this.db.prepare(sql).all(...args) as Row[] }
@@ -28,6 +31,23 @@ export class MailStore {
   private tx<T>(fn: () => T): T { return this.db.transaction(fn)() }
   setting(key: string, fallback = ''): string { return this.one('SELECT value FROM settings WHERE key = ?', key)?.value ?? fallback }
   setSetting(key: string, value: string) { this.run('INSERT INTO settings VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value', key, z.string().max(8000).parse(value)) }
+
+  /** Only the last days of a mailbox are kept here. Everything else stays where it is, in the mailbox. */
+  days() { return Math.min(90, Math.max(1, Number(this.setting('mail_days', '5')) || 5)) }
+  setDays(n: number) { this.setSetting('mail_days', String(z.number().int().min(1, 'Keep at least 1 day').max(90, 'Keep at most 90 days').parse(n))) }
+  since() { return addDays(toDay(this.now()), -this.days()) }
+  makesTasks() { return this.setting('mail_tasks', 'on') === 'on' }
+  /** Removes a few older conversations from this computer. Those that still matter stay: an open task, a draft, a reminder, or an answer that the user waits for. */
+  dropSome(n: number): number {
+    // One day of room, because the server and this computer can be in different time zones.
+    const l = this.all(`SELECT id FROM threads t WHERE last_at < ? AND count > 0 AND remind_on IS NULL AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id)
+      AND NOT (last_mine = 1 AND auto = 0 AND handled_at < last_at AND last_at > ?)
+      AND NOT EXISTS (SELECT 1 FROM links l JOIN tasks k ON k.id = l.from_id AND k.completed_at IS NULL AND k.deleted_at IS NULL WHERE l.from_kind = 'task' AND l.to_kind = 'email' AND l.to_id = t.id) LIMIT ?`,
+      fromDay(addDays(this.since(), -1)).toISOString(), new Date(this.now().getTime() - WAIT_LIMIT * 86_400_000).toISOString(), n)
+    if (l.length) this.tx(() => { for (const r of l) { this.run('DELETE FROM threads WHERE id = ?', r.id); this.run(`DELETE FROM links WHERE to_kind = 'email' AND to_id = ?`, r.id) } })
+    return l.length
+  }
+  noted(tid: string, at: string) { this.run('UPDATE threads SET noted_at = ? WHERE id = ?', at, tid) }
 
   // Accounts
   accounts(): (Omit<MailAccount, 'state' | 'error'> & { secret: Buffer | null; syncFrom: string })[] {
@@ -105,7 +125,7 @@ export class MailStore {
       const moved = this.one('SELECT id, thread_id FROM emails WHERE account_id = ? AND message_id = ? AND uid IS NULL ORDER BY folder = ? DESC LIMIT 1', accountId, m.messageId, role)
       if (moved) {
         this.run('UPDATE emails SET folder = ?, uid = ?, seen = ?, files = ?, date = ? WHERE id = ?', role, m.uid, +m.seen, JSON.stringify(m.files), m.date.toISOString(), moved.id)
-        this.refresh(moved.thread_id)
+        this.refresh(moved.thread_id, first)
         return null
       }
       const a = this.account(accountId), mine = m.from.email === a.email || role === 'sent'
@@ -113,7 +133,7 @@ export class MailStore {
       const tid = known?.thread_id ?? `${accountId}:${m.threadKey ?? m.refs[0] ?? m.messageId}`
       const isNew = !this.one('SELECT 1 FROM threads WHERE id = ?', tid)
       if (isNew) this.run('INSERT INTO threads (id, account_id) VALUES (?, ?)', tid, accountId)
-      const form = !mine ? parseEnquiry(m.text, []) : null
+      const form = !mine ? parseEnquiry(m.text.slice(0, 20_000), []) : null
       const isForm = !!form?.form && form.person.email !== m.from.email
       this.run(`INSERT INTO emails VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, randomUUID(), accountId, tid, role, m.uid < 0 ? null : m.uid, m.messageId, m.refs.join(' '), +mine, m.from.name, m.from.email, m.replyTo,
         JSON.stringify(m.to), JSON.stringify(m.cc), m.subject, m.date.toISOString(), m.text, +m.seen, +(m.auto && !isForm), JSON.stringify(m.files))
@@ -123,7 +143,7 @@ export class MailStore {
         if (!mine && !t.is_form) this.run('UPDATE threads SET contact_name = ?, contact_email = ? WHERE id = ?', m.from.name || m.from.email, m.replyTo || m.from.email, tid)
         else if (!t.contact_email) this.run('UPDATE threads SET contact_name = ?, contact_email = ? WHERE id = ?', m.to[0] ?? '', m.to[0] ?? '', tid)
       }
-      this.refresh(tid)
+      this.refresh(tid, first)
       // Old mail that was there before Asistoo is not a to-do list.
       if (first && m.date.getTime() < this.now().getTime() - 14 * 86_400_000) this.run('UPDATE threads SET handled_at = max(handled_at, ?) WHERE id = ?', m.date.toISOString(), tid)
       this.sortByRule(tid, m)
@@ -149,17 +169,29 @@ export class MailStore {
   }
   synced(accountId: string) { this.run('UPDATE accounts SET last_sync = ? WHERE id = ?', this.now().toISOString(), accountId) }
 
-  private refresh(tid: string) {
+  /** later: the search entry follows in small steps, see indexSome. */
+  private refresh(tid: string, later = false) {
     const rows = this.all('SELECT * FROM emails WHERE thread_id = ? ORDER BY date, rowid', tid), last = rows.at(-1)
     if (!last) return
     const subject = rows[0]!.subject || last.subject
-    this.run(`UPDATE threads SET subject = ?, snippet = ?, last_at = ?, last_mine = ?, unread = ?, in_inbox = ?, auto = ?, has_files = ?, count = ? WHERE id = ?`,
+    this.run(`UPDATE threads SET subject = ?, snippet = ?, last_at = ?, last_mine = ?, unread = ?, in_inbox = ?, auto = ?, has_files = ?, count = ?, indexed = 0 WHERE id = ?`,
       subject, splitQuoted(last.text)[0].replace(/\s+/g, ' ').slice(0, 200), last.date, last.mine, +rows.some((r) => !r.seen && !r.mine && r.folder === 'inbox'), +rows.some((r) => r.folder === 'inbox'),
       rows.findLast((r) => !r.mine)?.auto ?? 0, +rows.some((r) => r.files !== '[]'), new Set(rows.map((r) => r.message_id)).size, tid)
-    const t = this.one('SELECT contact_name, contact_email FROM threads WHERE id = ?', tid)!
-    this.run(`DELETE FROM search_index WHERE kind = 'email' AND ref = ?`, tid)
-    this.run(`INSERT INTO search_index (kind, ref, title, body) VALUES ('email', ?, ?, ?)`, tid, subject || 'No subject',
-      [t.contact_name, t.contact_email, ...rows.slice(-20).reverse().map((r) => splitQuoted(r.text)[0].slice(0, 8000)), ...rows.flatMap((r) => JSON.parse(r.files).map((f: { name: string }) => f.name))].join(' · '))
+    if (!later) this.index(tid, rows)
+  }
+  /** What can be found by searching. Newsletters are long, many, and hardly ever searched for by their small print, so only their beginning counts. */
+  private index(tid: string, rows = this.all('SELECT * FROM emails WHERE thread_id = ? ORDER BY date, rowid', tid)) {
+    const t = this.one('SELECT subject, contact_name, contact_email, auto FROM threads WHERE id = ?', tid)
+    if (!t) return
+    const each = t.auto ? 1200 : 5000, whole = t.auto ? 2500 : 24_000, text = rows.slice(-20).reverse().map((r) => splitQuoted(r.text)[0].slice(0, each)).join(' · ').slice(0, whole)
+    putSearch(this.db, 'email', tid, t.subject || 'No subject', [t.contact_name, t.contact_email, text, ...rows.flatMap((r) => (r.files === '[]' ? [] : JSON.parse(r.files).map((f: { name: string }) => f.name)))].join(' · '))
+    this.run('UPDATE threads SET indexed = 1 WHERE id = ?', tid)
+  }
+  /** Adds the newest conversations that cannot be found yet. Returns how many it did. */
+  indexSome(n: number): number {
+    const l = this.all('SELECT id FROM threads WHERE indexed = 0 AND count > 0 ORDER BY last_at DESC LIMIT ?', n)
+    if (l.length) this.tx(() => { for (const r of l) this.index(r.id) })
+    return l.length
   }
   private sortByRule(tid: string, m: Incoming) {
     const t = this.one('SELECT * FROM threads WHERE id = ?', tid)!
@@ -171,10 +203,10 @@ export class MailStore {
           ?? this.one(`SELECT l.id FROM labels l JOIN (${LIVE_CARDS}) c ON c.pipeline_id = l.pipeline_id JOIN people p ON p.id = c.person_id WHERE p.email <> '' AND lower(p.email) = ? ORDER BY c.updated_at DESC LIMIT 1`, t.contact_email)
     if (pick) this.run(`UPDATE threads SET label_id = ?, label_by = 'rule' WHERE id = ?`, pick.id, tid)
   }
-  /** Recent conversations nobody has sorted yet. */
-  unsorted(limit: number): { id: string; text: string }[] {
-    return this.all(`SELECT id FROM threads WHERE label_id IS NULL AND label_by IS NULL AND auto = 0 AND count > 0 AND EXISTS (SELECT 1 FROM emails e WHERE e.thread_id = threads.id AND e.mine = 0) AND last_at > ? ORDER BY last_at DESC LIMIT ?`,
-      new Date(this.now().getTime() - 30 * 86_400_000).toISOString(), limit).map((r) => ({ id: r.id, text: this.conversation(r.id, 3000) }))
+  /** Recent conversations that nobody has sorted yet, or with something new that may need doing. */
+  unsorted(limit: number): { id: string; text: string; at: string; look: boolean }[] {
+    return this.all(`SELECT id, last_at, (${LOOK}) AS look FROM threads WHERE ((label_id IS NULL AND label_by IS NULL) OR (@tasks AND ${LOOK})) AND auto = 0 AND count > 0 AND EXISTS (SELECT 1 FROM emails e WHERE e.thread_id = threads.id AND e.mine = 0) AND last_at > @from ORDER BY last_at DESC LIMIT @limit`,
+      { tasks: +this.makesTasks(), from: fromDay(addDays(this.since(), -1)).toISOString(), limit }).map((r) => ({ id: r.id, text: this.conversation(r.id, 3000), at: r.last_at, look: !!r.look && this.makesTasks() }))
   }
   setAiLabel(tid: string, labelId: string | null, summary: string) {
     this.run(`UPDATE threads SET label_id = ?, label_by = 'ai', summary = ? WHERE id = ? AND label_by IS NULL`, labelId, summary, tid)

@@ -1,6 +1,6 @@
 import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import type { MailAccount } from '@shared/mail'
+import { MAIL_DAYS, type MailAccount } from '@shared/mail'
 import { api, useLive, useUi } from '../lib'
 import { Connect } from './Connect'
 import { LocalAiSettings } from './LocalAi'
@@ -8,7 +8,7 @@ import { SaveField } from './form'
 
 export function MailSettings() {
   const ui = useUi()
-  const accounts = useLive(() => api.mailAccounts(), []), labels = useLive(() => api.mailLabels(), []), templates = useLive(() => api.mailTemplates(), [])
+  const accounts = useLive(() => api.mailAccounts(), []), labels = useLive(() => api.mailLabels(), []), templates = useLive(() => api.mailTemplates(), []), prefs = useLive(() => api.mailPrefs(), [])
   const [adding, setAdding] = useState(false)
   if (!accounts) return null
   return <>
@@ -17,6 +17,9 @@ export function MailSettings() {
       {adding || !accounts.length ? <Connect done={() => setAdding(false)} /> : <button className="btn small" onClick={() => setAdding(true)}>Add another account</button>}
     </section>
     {accounts.length > 0 && <>
+      {prefs && <section><h2>What is kept from email</h2><p>Asistoo only looks at recent email. Older email stays in your mailbox. Conversations with an open task, a draft or an answer you wait for stay here longer.</p>
+        <div className="inline"><label>Email of the last<select value={prefs.days} onChange={(e) => { const days = Number(e.target.value); void ui.run(() => api.setMailPrefs({ days })) }}>{MAIL_DAYS.map((n) => <option key={n} value={n}>{n} {n === 1 ? 'day' : 'days'}</option>)}</select></label></div>
+        <label className="tick" style={{ marginTop: 14 }}><input type="checkbox" className="box" checked={prefs.tasks} onChange={(e) => { const tasks = e.target.checked; void ui.run(() => api.setMailPrefs({ tasks })) }} /> Make tasks and notes from email that needs them, with the local AI</label></section>}
       <section><h2>Email labels</h2><p>Describe what belongs under each label. The local AI uses this to sort new email. A linked pipeline is suggested when you add the sender.</p>
         <div className="rows">{labels?.map((l) => <div key={l.id} className="set-row">
           <SaveField bare className="label-name" label="Label name" maxLength={80} value={l.name} save={(v) => ui.run(() => api.saveMailLabel({ id: l.id, name: v, hint: l.hint, pipelineId: l.pipelineId }))} />

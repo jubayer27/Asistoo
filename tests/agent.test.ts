@@ -30,7 +30,7 @@ beforeEach(() => {
   const ai = { chat: async (m: ChatMessage[], _t: ChatTool[]) => { seen.push(structuredClone(m)); const r = replies.shift(); if (!r) throw new Error('Ollama is not running on this computer'); return r } } as unknown as Parts['ai']
   const content = new Content(db, new Web(), ai, () => {}, clock), log = async (s: string) => { did.push(s) }
   const calendar = { setup: () => ({ calendars: calStore.calendars() }), save: async (e: any) => (e.id ? calStore.putSeries(e, e.id) : calStore.putLocal(e, calStore.newId(), null)), remove: async (id: string) => calStore.remove(id) } as unknown as Parts['calendar']
-  const computer = { canControl: true, apps: () => [], open: (x: string) => log(`open ${x}`), openUrl: (x: string) => log(`url ${x}`), quit: async () => {}, volume: async () => ({ level: 40, muted: false }), showingVideo: async () => false, screenOff: async () => {} } as Parts['computer']
+  const computer = { canControl: true, apps: () => [], open: (x: string) => log(`open ${x}`), openUrl: (x: string) => log(`url ${x}`), quit: async () => {}, volume: async () => ({ level: 40, muted: false }), showingVideo: async () => false, screenOff: async () => {} } as unknown as Parts['computer']
   const today = () => { const c = crm.attention(), m = mailStore.attention(); return { ...store.todayData({ items: [...c.items, ...m.items], noNext: c.noNext }), focus: [], planned: false, reviewed: false } as unknown as ReturnType<Parts['today']> }
   agent = new Agent(db, { store, crm, mailStore, calStore, content, today }, clock)
   p = { agent, store, crm, mailStore, calStore, calendar, learning, content, ai, computer, mail: {} as Parts['mail'], search: (q) => store.search(q), today }
@@ -146,10 +146,12 @@ describe('an assistant that follows through', () => {
     replies = [call('add_tasks', { tasks: [{ title: 'Buy ink', when: 'tomorrow' }, { title: 'Pay rent' }] }), say('ok')]
     await a.ask('I need to buy ink, pay rent'); expect(tasks()).toEqual([['Buy ink', null, null], ['Pay rent', null, null]])
   })
-  it('does two requests at once without AI, and neither when one is unclear', async () => {
+  it('does two requests at once without AI, and asks about the one that is unclear', async () => {
     const r = await a.ask('Remind me to call Rahim tomorrow at 4 and remember that I teach on Mondays')
     expect(r.message.acts.map((x) => x.state)).toEqual(['done', 'done']); expect(seen).toEqual([])
-    replies = [say('Which file?')]; await a.ask('Remind me to pay rent and open the blue folder'); expect(seen).toHaveLength(1); expect(tasks()).toHaveLength(1)
+    replies = [say('Which file?')]; await a.ask('Remind me to pay rent and open the blue folder'); expect(seen).toHaveLength(1)
+    // What is clear is done, and the question is about the rest only.
+    expect(tasks()).toHaveLength(2); expect(last().text).toMatch(/Which file\?$/)
   })
   it('knows what "it" is', async () => {
     await a.ask('Remind me to call Rahim tomorrow at 4'); await a.ask('Move it to saturday'); expect(tasks()).toEqual([['Call Rahim', '2026-12-19', '16:00']])
@@ -180,6 +182,18 @@ describe('data from the version before', () => {
     migrate(old, SCHEMA_VERSION - 1)
     old.prepare(`INSERT INTO tasks (id, title, due_date, created_at, updated_at) VALUES ('t1', 'Old task', '2026-12-17', 'x', 'x')`).run()
     migrate(old); expect(new Store(old, () => now).getTask('t1')).toMatchObject({ title: 'Old task', minutes: null, goal: null }); old.close()
+  })
+  it('can still find everything, and adds email to the search in small steps', async () => {
+    const old = new (db.constructor as any)(':memory:') as Db
+    migrate(old, SCHEMA_VERSION - 1)
+    old.exec(`INSERT INTO tasks (id, title, created_at, updated_at) VALUES ('t1', 'Collect passports', 'x', 'x'), ('t2', 'Buy paper', 'x', 'x'); INSERT INTO notes (id, title, body, created_at, updated_at) VALUES ('n1', 'Visa ideas', 'Ask the embassy', 'x', 'x');
+      INSERT INTO accounts (id, email, name, imap_host, imap_port, smtp_host, smtp_port, sync_from, created_at) VALUES ('a', 'me@example.com', 'Me', 'x', 1, 'x', 1, '2026-01-01', 'x'); INSERT INTO threads (id, account_id, subject, count) VALUES ('m1', 'a', 'Scholarship question', 1);
+      INSERT INTO emails VALUES ('e1', 'a', 'm1', 'inbox', 1, 'x@x', '', 0, 'Li', 'li@example.com', '', '[]', '[]', 'Scholarship question', '2026-12-01T00:00:00Z', 'Is there a bursary?', 1, 0, '[]'); INSERT INTO search_index (kind, ref, title, body) VALUES ('email', 'm1', 'Scholarship question', 'x')`)
+    migrate(old); const s = new Store(old, () => now), m = new MailStore(old, () => now), found = (q: string) => s.search(q).map((h) => h.id)
+    expect([found('passports'), found('embassy'), found('bursary')]).toEqual([['t1'], ['n1'], []]); expect(m.indexSome(5)).toBe(1); expect(m.indexSome(5)).toBe(0); expect(found('bursary')).toEqual(['m1'])
+    old.exec(`UPDATE tasks SET title = 'Collect photos' WHERE id = 't1'; UPDATE notes SET body = 'Call the consulate' WHERE id = 'n1'; DELETE FROM tasks WHERE id = 't2'`)
+    expect([found('passports'), found('photos'), found('embassy'), found('consulate'), found('paper')]).toEqual([[], ['t1'], [], ['n1'], []])
+    old.exec(`DELETE FROM threads WHERE id = 'm1'`); expect(found('bursary')).toEqual([]); expect(old.prepare('SELECT count(*) AS n FROM search_ref').get()).toEqual({ n: 2 }); old.close()
   })
 })
 describe('suggestions', () => {

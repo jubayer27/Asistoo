@@ -12,3 +12,5 @@ dist/
 asistoo-export-*.json
 # Voices to compare, not part of the app
 voice-samples/
+# The compiled helper
+native/build/

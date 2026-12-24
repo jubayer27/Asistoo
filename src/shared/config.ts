@@ -75,11 +75,12 @@ export function configure(raw: string): ConfigCommand | null {
   if ((m = s.match(/^(?:stop|pause) listening (?:for |until |till )(.+)$/i))) return set('pause listening', m[1]!)
   if (/^(?:start listening|listen|resume listening|keep listening)(?: again| for your name| to me)+$/i.test(s)) return set('listen for your name', 'on')
   if (/^stop listening (?:to|for) your name$|^(?:only listen when i|don'?t listen unless i) (?:click|press).*$/i.test(s)) return set('listen for your name', 'off')
-  if ((m = s.match(/^(?:change|set) your name to (.+)$/i) ?? s.match(/^(?:call yourself|your (?:new )?name is(?: now)?|i(?:'ll| will| want to) call you|from now on you(?:r name)? (?:are|is)(?: called)?) (.+)$/i))) return set('your name', cap(m[1]!))
+  if ((m = s.match(/^(?:change|set) your (?:nick)?name to (.+)$/i) ?? s.match(/^(?:call yourself|(?:your|ur) (?:new )?(?:nick)?name is(?: now)?|i(?:'ll| will| want to)? (?:call|name) you|from now on you(?:r name)? (?:are|is)(?: called)?) (.+)$/i))) return set('your name', cap(m[1]!))
   if ((m = s.match(/^(?:speak|talk) (?:a (?:bit|little) )?(slower|faster|more slowly|more quickly|normally|at normal speed)$/i))) return set('speaking speed', /slow/i.test(m[1]!) ? 'slower' : /norm/i.test(m[1]!) ? 'normal' : 'faster')
   if (/^(?:don'?t|do not|stop) (?:read|reading|speak|speaking|say|saying)(?: (?:the |your )?answers?)? (?:out(?: ?loud)?|aloud)$|^be silent$|^only show (?:me )?(?:the |your )?answers?$/i.test(s)) return set('read answers aloud', 'off')
   if (/^(?:read|speak|say) (?:the |your |me the )?answers? (?:out ?loud|aloud|to me)$|^talk to me again$/i.test(s)) return set('read answers aloud', 'on')
   if (/^(?:wait|give me) (?:a (?:bit|little) )?(?:longer|more time)(?: (?:when|while|before|to) .{3,60})?$/i.test(s)) return set('wait when i pause', 'long')
+  if ((m = s.match(/^(?:my city is|i live in|i(?:'m| am) living in|use the weather (?:of|for)) ([\p{L} .']{3,40})$/iu))) return set('my city', m[1]!)
   // Work hours
   if ((m = s.match(/^(?:(?:set |change )?my (?:work(?:ing)?|office|business) hours(?: are| is| to)?|i work)(?: from)? (.*(?:\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve).*(?:to|till|until|-).*)$/i)) && !/\b(?:at|for|with|as) [a-z]{4}/i.test(m[1]!)) return set('work hours', m[1]!)
   if ((m = s.match(new RegExp(`^i (?:do not|don'?t|never) work (?:on )?((?:${D}|weekends?)(?:,? (?:and|or) ${D})?)$`, 'i')))) return set('work hours', `not on ${m[1]}`)

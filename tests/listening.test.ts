@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { VoicePrefs } from '@shared/assistant'
-import { afterName, enough, likeness, makePrint, phones, wakeWords } from '@shared/wake'
+import { afterName, bareWords, calledBy, enough, likeness, makePrint, phones, wakeWords } from '@shared/wake'
 import { keepsScreenOn } from '../src/main/services/computer'
 import { Ear } from '../src/main/services/ear'
 
@@ -43,3 +43,11 @@ describe('staying quiet during a video', () => {
   const line = (who: string, what: string) => `Assertion status system-wide:\n   PreventUserIdleDisplaySleep    1\nListed by owning process:\n   pid 812(${who}): [0x0001] 00:12:01 ${what} named: "Video"`
   it('knows a video from other programs', () => { expect(keepsScreenOn(line('Google Chrome', 'NoDisplaySleepAssertion'))).toBe(true); expect(keepsScreenOn(line('Asistoo Helper', 'PreventUserIdleDisplaySleep'))).toBe(false); expect(keepsScreenOn(line('backupd', 'PreventUserIdleSystemSleep'))).toBe(false) })
 })
+
+describe('the name alone', () => {
+  it.each([['Maya, open my calendar.', 'Open my calendar.'], ['Maya give me this', 'Give me this'], ['Maia, open this one', 'Open this one'], ['Mya open WhatsApp', 'Open WhatsApp'], ['Hey Maya, what is next?', 'What is next?'], ['Maya.', ''], ['That is done. Maya, open Spotify', 'Open Spotify'], ['মায়া, ক্যালেন্ডার খোলো', 'ক্যালেন্ডার খোলো']])('%s', (s, want) => expect(calledBy(s, 'Maya')).toBe(want))
+  it.each(['I told Maya about the form', 'Maya is coming tomorrow', "Maya's brother called", 'Maybe I will go', 'Make a list', 'My order arrived', 'Open my calendar', ''])('not meant: %s', (s) => expect(calledBy(s, 'Maya')).toBeNull())
+  it('works for a long name', () => { expect(calledBy('Assist two, plan my day', 'Asistoo')).toBe('Plan my day'); expect(calledBy('Assistants need help', 'Asistoo')).toBeNull() })
+  it('is listened for next to the one with Hey', () => expect(bareWords(wakeWords('Maya', 'mˈIə'))).toBe('M AY1 AH0 :1.5 #0.2 @NAME\nM AY1 Y AH0 :1.5 #0.2 @NAME\nM AY1 AH1 :1.5 #0.2 @NAME\nM AY1 Y AH1 :1.5 #0.2 @NAME\n'))
+})
+it('takes the name off when it was misheard', () => { expect(afterName('Pei assistu, remind me to send the visa form', 'Asistoo')).toBe('Remind me to send the visa form'); expect(afterName('Hey assist two, what is next?', 'Asistoo')).toBe('What is next?'); expect(afterName('Please send the form to Nadia', 'Asistoo')).toBe('Please send the form to Nadia') })

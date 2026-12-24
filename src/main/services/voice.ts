@@ -2,10 +2,13 @@ import { existsSync, rmSync, statSync } from 'node:fs'
 import { totalmem } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { LANGUAGES, SHORTCUTS, type VoiceModel, type VoicePrefs, type VoiceSetup } from '@shared/assistant'
-import { SPEEDS, VOICES } from '@shared/speaking'
+import { LANGUAGES, SHORTCUTS, distance, type VoiceModel, type VoicePrefs, type VoiceSetup } from '@shared/assistant'
+import { carryOn, easy, unbroken, SPEEDS, VOICES } from '@shared/speaking'
+import type { Cue } from '@shared/more'
 import { PATIENCE } from '@shared/wake'
 import { getFile, prepare, reason } from './download'
+import { speechFor } from '@shared/power'
+import { limits } from './power'
 import { Line, type Worker } from './line'
 
 /** whisper.cpp models (MIT licence), from one fixed version. Each file is checked after the download. */
@@ -19,19 +22,20 @@ const prefsShape = z.strictObject({
   model: z.enum(MODELS.map((m) => m.id) as [string, ...string[]]), languages: z.array(z.enum(LANGUAGES.map((l) => l[0]) as [string, ...string[]])).min(1, 'Choose a language').max(2, 'Choose at most two languages'),
   voice: z.enum(['system', ...VOICES.map((v) => v[0])]), speed: z.number().refine((n) => SPEEDS.some((s) => s[0] === n), 'Choose a speed'), follow: z.boolean(), ready: z.boolean(), speak: z.boolean(), shortcut: z.enum(SHORTCUTS.map((s) => s[0]) as [string, ...string[]]),
   wake: z.boolean(), wakeName: z.string().trim().regex(/^[A-Za-z]+(?: [A-Za-z]+)?$/, 'Use one or two words in English letters').max(24, 'Choose a shorter name'), mine: z.boolean(), pluggedOnly: z.boolean(),
-  pausedUntil: z.union([z.literal(''), z.iso.datetime()]), patience: z.number().refine((n) => PATIENCE.some((p) => p[0] === n), 'Choose how long to wait'), quietInVideo: z.boolean()
+  pausedUntil: z.union([z.literal(''), z.iso.datetime()]), patience: z.number().refine((n) => PATIENCE.some((p) => p[0] === n), 'Choose how long to wait'), quietInVideo: z.boolean(),
+  look: z.enum(['small', 'normal']), corner: z.enum(['right', 'left', 'middle', 'top'])
 })
 /** Languages with their own letters must not get hints in English letters, or the model writes the words in those. */
 const OWN_LETTERS = new Set(['bn', 'hi', 'ur', 'ar', 'zh', 'ja', 'ko', 'ru'])
 const HINTS: Record<string, string> = { bn: 'আগামীকাল সকাল দশটায়, বিকাল পাঁচটায়, সন্ধ্যা সাতটায়। মনে করিয়ে দিও। মিটিং, কাজ, ফোন, নোট, ডকুমেন্টস, ইমেইল, ক্যালেন্ডার।' }
-const USUAL: VoicePrefs = { model: 'large', languages: ['en'], voice: 'heart', speed: 1, follow: true, ready: totalmem() > 15e9, speak: true, shortcut: SHORTCUTS[0]![0], wake: false, wakeName: 'Asistoo', mine: true, pluggedOnly: false, pausedUntil: '', patience: 1.6, quietInVideo: true }
+const USUAL: VoicePrefs = { model: speechFor(totalmem()), languages: ['en'], voice: 'heart', speed: 1, follow: true, ready: totalmem() > 15e9, speak: true, shortcut: SHORTCUTS[0]![0], wake: false, wakeName: 'Asistoo', mine: true, pluggedOnly: false, pausedUntil: '', patience: 1.6, quietInVideo: true, look: 'small', corner: 'right' }
 export type { Worker }
 
 export class Voice {
-  private line: Line<{ text: string; language: string }>
+  private line: Line<{ text: string; language: string; cues?: Cue[] }>
   private job: { id: string; percent: number; stop: AbortController } | null = null
   private error = ''
-  constructor(private dir: string, private db: { get(key: string): string; set(key: string, v: string): void }, start: () => Worker, private changed: () => void, private source = SOURCE, private models = MODELS) { this.line = new Line(start, 'Speech recognition', () => this.prefs().ready) }
+  constructor(private dir: string, private db: { get(key: string): string; set(key: string, v: string): void }, start: () => Worker, private changed: () => void, private source = SOURCE, private models = MODELS) { this.line = new Line(start, 'Speech recognition', () => this.prefs().ready && limits().stayReady) }
 
   prefs(): VoicePrefs { const v = this.db.get('voice'); return v ? { ...USUAL, ...(JSON.parse(v) as VoicePrefs) } : USUAL }
   setPrefs(p: Partial<VoicePrefs>) { const next = prefsShape.parse({ ...this.prefs(), ...p }); if (next.model !== this.prefs().model) this.rest(); this.db.set('voice', JSON.stringify(next)) }
@@ -71,7 +75,33 @@ export class Voice {
   private quick() { return this.usable() !== 'base' && this.ready('base') ? 'base' : null }
   /** The language of the sentence that is being spoken, worked out while the user is still speaking. Null when it has to be found afterwards. */
   private early: Promise<string | null> | null = null
-  fresh() { this.early = null }
+  private language: string | null = null
+  /** The beginning of this sentence as the accurate model wrote it down, and up to which point. */
+  private begin = { at: 0, text: '' }
+  private busy = 0
+  private turn = 0
+  private spoken = 0
+  fresh() { this.early = null; this.language = null; this.begin = { at: 0, text: '' }; this.turn++; this.spoken++ }
+  private async accurate(pcm: ArrayBuffer, language: string, hints: string) {
+    const mine = this.spoken
+    this.busy++
+    try {
+      const r = await this.listen(pcm, language, hints), text = tidy(r.text)
+      if (mine === this.spoken && pcm.byteLength > this.begin.at) this.begin = { at: pcm.byteLength, text }
+      return { ...r, text }
+    } finally { this.busy-- }
+  }
+  /** What has been said so far, while the user is still speaking. Empty when there is nothing certain to show. */
+  async soFar(raw: unknown, names: (heard: string) => string): Promise<string> {
+    const pcm = this.sound(raw), { languages } = this.prefs(), quick = this.quick(), language = languages.length > 1 ? this.language : languages[0]!
+    // The accurate model works on what is there already, so that only the last words are left when the user stops.
+    const ahead = (heard: string) => { if (!this.busy && pcm.byteLength - this.begin.at > 2 * 32_000) void this.accurate(pcm, language!, names(heard)).catch(() => {}) }
+    // Only English is written well enough by the quick model.
+    if (language !== 'en' || !quick) { if (language) ahead(''); return this.begin.text }
+    const whole = tidy((await this.send({ file: this.file(quick), pcm, language, prompt: '' })).text)
+    ahead(whole)
+    return carryOn(this.begin.text, whole)?.text ?? whole
+  }
   private listen(pcm: ArrayBuffer, language: string, names: string) { return this.send({ file: this.file(this.usable()!), pcm, language, prompt: OWN_LETTERS.has(language) ? HINTS[language] ?? '' : names }) }
   private sound(raw: unknown) {
     const pcm = z.instanceof(ArrayBuffer).refine((b) => b.byteLength >= 3200 && b.byteLength <= 16_000 * 2 * 125 && b.byteLength % 2 === 0, 'That recording cannot be used').parse(raw)
@@ -81,26 +111,50 @@ export class Voice {
   /** Gets the beginning of a sentence. Finding the language takes as long as writing the words down, so it is done early. */
   hearStart(raw: unknown) {
     const pcm = this.sound(raw), { languages } = this.prefs()
-    // The larger model decides this, because the quick one often takes one language for another.
-    if (languages.length > 1) this.early = this.listen(pcm, 'auto', '').then((r) => this.known(r.language), () => null)
+    if (languages.length < 2) return
+    const mine = this.spoken
+    this.early = (async () => {
+      const quick = languages.includes('en') && this.quick()
+      // The quick model knows English from other languages, but mixes up the others. Those are left to the accurate one.
+      if (quick && (await this.send({ file: this.file(quick), pcm, language: 'auto', prompt: '' })).language === 'en') { if (mine === this.spoken) this.language = 'en'; return 'en' }
+      const r = await this.accurate(pcm, 'auto', ''), l = this.known(r.language)
+      if (mine === this.spoken) { this.language = l; if (l !== r.language) this.begin = { at: 0, text: '' } }
+      return l
+    })().catch(() => null)
   }
   // Related languages are easily confused, for example Bangla with Hindi. Only the chosen ones are possible.
   private known(found: string) { const l = this.prefs().languages; return l.includes(found) ? found : l.includes('en') ? l.find((x) => x !== 'en')! : l[0]! }
   /** simple: whether the words are a request that the quick model can be trusted with, because it holds no names. */
   async hear(raw: unknown, names: (heard: string) => string, simple: (text: string) => boolean = () => false): Promise<string> {
-    const pcm = this.sound(raw), { languages } = this.prefs(), quick = this.quick()
-    const sure = languages.length > 1 ? await this.early : languages[0]!
+    const pcm = this.sound(raw), { languages } = this.prefs(), quick = this.quick(), mine = ++this.turn
+    let sure = languages.length > 1 ? await this.early : languages[0]!
     let heard = ''
-    if (quick && languages.includes('en')) {
+    if (quick && languages.includes('en') && (!sure || sure === 'en')) {
       const q = await this.send({ file: this.file(quick), pcm, language: sure ?? 'auto', prompt: '' })
       heard = tidy(q.text)
-      if ((sure ?? this.known(q.language)) === 'en' && simple(heard)) return heard
+      if (!sure && q.language === 'en') sure = this.language = 'en'
+      if ((sure ?? this.known(q.language)) === 'en') {
+        // After the name alone, working ahead only starts with the request.
+        if (simple(heard)) { if (!this.begin.text) this.begin.at = pcm.byteLength; return heard }
+        const all = carryOn(this.begin.text, heard), known = names(heard).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((w) => w.length > 2)
+        if (all && unbroken(all.text) && easy(all.rest, (w) => known.some((n) => distance(n, w) <= (n.length > 5 ? 2 : 1)))) return all.text
+      }
     }
+    // The user went on speaking, so this is no longer the whole sentence.
+    if (mine !== this.turn) return heard
     const hints = names(heard)
-    let r = await this.listen(pcm, sure ?? 'auto', hints)
-    if (!sure && !languages.includes(r.language)) r = await this.listen(pcm, this.known(r.language), hints)
-    return tidy(r.text)
+    let r = await this.accurate(pcm, sure ?? 'auto', hints)
+    if (!sure && !languages.includes(r.language)) r = await this.accurate(pcm, this.known(r.language), hints)
+    return r.text
   }
+  /** Writes down a longer recording, such as a meeting or a video, without touching what is being said to the assistant. */
+  async write(raw: unknown, language?: string): Promise<{ text: string; language: string; cues: Cue[] }> {
+    const pcm = this.sound(raw), { languages } = this.prefs()
+    let r = await this.send({ file: this.file(this.usable()!), pcm, language: language ?? (languages.length > 1 ? 'auto' : languages[0]!), prompt: '', times: true })
+    if (!language && languages.length > 1 && !languages.includes(r.language)) r = await this.send({ file: this.file(this.usable()!), pcm, language: this.known(r.language), prompt: '', times: true })
+    return { text: tidy(r.text), language: r.language, cues: (r.cues ?? []).map((c) => ({ ...c, text: tidy(c.text) })).filter((c) => c.text) }
+  }
+  get able() { return !!this.usable() }
   stop() { this.cancel(); this.rest() }
 }
 /** Removes sounds the model describes, and the phrases it makes up for silence. */

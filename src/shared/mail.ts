@@ -27,6 +27,8 @@ export interface PickedFile { id: string; name: string; size: number }
 export interface MailCounts { reply: number; unread: number }
 export interface AiStatus { running: boolean; models: string[]; model: string | null; setting: string }
 
+/** How many days of email can be kept on this computer. */
+export const MAIL_DAYS = [1, 3, 5, 7, 14, 30, 60]
 export const splitAddresses = (s: string) => s.split(/[,;\n]/).map((x) => x.trim().match(/<([^>]+)>$/)?.[1] ?? x.trim()).filter(Boolean)
 
 /** Separates what someone wrote from the older messages quoted under it. */

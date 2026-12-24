@@ -1,6 +1,8 @@
+import { pace } from '@shared/warmth'
 import { z } from 'zod'
 import { greeting, spokenIn, VOICES, WAIT } from '@shared/speaking'
 import { Pack, type PackFile } from './download'
+import { limits } from './power'
 import { Line, type Worker } from './line'
 
 /** Kokoro 82M (Apache 2.0), as prepared by the sherpa-onnx project, from one fixed version. */
@@ -19,15 +21,17 @@ export class Speaker {
   private line: Line<{ audio: ArrayBuffer | null; rate: number }>
   private pack: Pack
   private heard = new Map<string, Sound>()
-  constructor(private dir: string, private prefs: () => { voice: string; speed: number; ready?: boolean }, start: () => Worker, changed: () => void, source = SOURCE, files: PackFile[] = FILES) { this.pack = new Pack(dir, source, files, changed); this.line = new Line(start, 'The natural voice', () => !!this.prefs().ready) }
+  constructor(private dir: string, private prefs: () => { voice: string; speed: number; ready?: boolean }, start: () => Worker, changed: () => void, source = SOURCE, files: PackFile[] = FILES) { this.pack = new Pack(dir, source, files, changed); this.line = new Line(start, 'The natural voice', () => !!this.prefs().ready && limits().stayReady) }
 
   ready() { return this.pack.ready() }
+  /** Gives its memory back until the next sentence. */
+  rest() { this.line.rest() }
   state() { return this.pack.state() }
   download() { return this.pack.download() }
   cancel() { this.pack.cancel() }
   remove() { this.line.rest(); this.pack.remove() }
 
-  private send(text: string) { const { voice, speed } = this.prefs(), v = VOICES.find((x) => x[0] === voice)!; return this.line.send({ dir: this.dir, text, sid: v[2], british: ['emma', 'george'].includes(voice), speed }) }
+  private send(text: string) { const { voice, speed } = this.prefs(), v = VOICES.find((x) => x[0] === voice)!; return this.line.send({ dir: this.dir, text, sid: v[2], british: ['emma', 'george'].includes(voice), speed: speed * pace(text) }) }
   private usable() { return this.prefs().voice !== 'system' && this.ready() }
   /** Loads the voice before the answer is there, and prepares what is said while the AI is thinking. */
   warm() { if (this.usable()) for (const t of [...WAIT, greeting(new Date()) + '.']) void this.say(t).catch(() => {}) }

@@ -115,6 +115,12 @@ export class Vault {
     for (const old of this.dailies().slice(0, -KEEP_DAILY)) rmSync(join(this.backupDir, old))
   }
 
+  /** Gives space back that is no longer used, when there is a lot of it. */
+  tidy() {
+    const n = (k: string) => this.db.pragma(k, { simple: true }) as number, free = n('freelist_count')
+    if (free * n('page_size') < 8e6 || free < n('page_count') / 4) return
+    this.db.exec('VACUUM'); this.db.pragma('wal_checkpoint(TRUNCATE)')
+  }
   /** Removes everything, including copies and the key, then starts empty. */
   wipe() {
     this.close()

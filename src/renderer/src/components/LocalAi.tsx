@@ -31,7 +31,7 @@ export function LocalAiSetup({ ai }: { ai: LocalAi }) {
 export function LocalAiSettings() {
   const ui = useUi(), ai = useLocalAi(), s = useLive(() => api.aiStatus(), [ai?.running, ai?.model])
   if (!ai || !s) return null
-  return <section><h2>Local AI</h2><p>Sorts email, summarises, drafts replies and runs the assistant with Ollama on this computer. Nothing is sent to an online AI service. It can be wrong, so check its drafts.</p>
+  return <section><h2>Local AI</h2><p>Sorts email, summarises, drafts replies and runs the assistant with Ollama on this computer. It never sends anything to an online AI service. It can be wrong, so check its drafts.</p>
     <LocalAiSetup ai={ai} />
     <div className="inline" style={{ marginTop: 14 }}><label>Model in use<select value={s.setting} onChange={(e) => ui.run(() => api.setAiModel(e.target.value))}><option value="auto">Choose for me</option><option value="off">Off</option>{[...new Set([...s.models, ...(['auto', 'off'].includes(s.setting) ? [] : [s.setting])])].map((m) => <option key={m}>{m}</option>)}</select></label></div>
     {s.setting === 'off' && <small>AI is off. Everything else still works.</small>}

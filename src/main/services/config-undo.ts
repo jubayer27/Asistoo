@@ -8,7 +8,7 @@ const TABLES: { name: string; key: string[]; cols?: string[] }[] = [
   { name: 'tasks', key: ['id'], cols: ['area_id'] }, { name: 'notes', key: ['id'], cols: ['area_id'] }, { name: 'threads', key: ['id'], cols: ['label_id'] }, { name: 'cards', key: ['id'], cols: ['stage_id'] }, { name: 'content_items', key: ['id'], cols: ['stage_id'] },
   { name: 'accounts', key: ['id'], cols: ['name', 'signature', 'style'] }, { name: 'calendars', key: ['id'], cols: ['shown', 'is_default'] }
 ]
-const all = (db: Db, t: (typeof TABLES)[number]) => new Map((db.prepare(`SELECT ${t.cols ? [...t.key, ...t.cols].join(', ') : '*'} FROM ${t.name}${t.name === 'settings' ? " WHERE key <> 'voice_me'" : ''}`).all() as Row[]).map((r) => [t.key.map((k) => r[k]).join('|'), r]))
+const all = (db: Db, t: (typeof TABLES)[number]) => new Map((db.prepare(`SELECT ${t.cols ? [...t.key, ...t.cols].join(', ') : '*'} FROM ${t.name}${t.name === 'settings' ? " WHERE key NOT IN ('voice_me', 'cloud', 'cloud_sent')" : ''}`).all() as Row[]).map((r) => [t.key.map((k) => r[k]).join('|'), r]))
 export type Change = { table: string; was: Row | null; now: Row | null }
 export type Picture = Map<string, Map<string, Row>>
 /** names: look only at these tables, for work during which other things may change by themselves. */

@@ -32,7 +32,8 @@ export function matchLabel(label: string, fields: Pick<Field, 'id' | 'name'>[]):
   return (Object.keys(LABELS) as (keyof typeof LABELS)[]).find((p) => LABELS[p].includes(k)) ?? null
 }
 
-const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/u
+// It only starts where a word starts. Otherwise a long link would be tried again from every letter.
+const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/u
 function findPhone(text: string): string | null {
   for (const m of asciiDigits(text).matchAll(/(?<![\p{L}\d])\+?\(?\d[\d\s().-]{6,18}\d(?!\d)/gu)) {
     const s = m[0].trim(), n = s.replace(/\D/g, '').length
@@ -43,6 +44,16 @@ function findPhone(text: string): string | null {
 // "[17/12/26, 10:30:05 AM] Rahim: Hello" and "17/12/2026, 10:30 - Rahim: Hello"
 const WHATSAPP = /^[‎‪]?\[?\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4},?\s+\d{1,2}[:.]\d{2}(?:[:.]\d{2})?(?:\s*[ap]\.?m\.?)?\]?\s*(?:-\s*)?([^:\n]{1,60}):\s?(.*)$/iu
 
+/** "Name: Rahim" is a label with its answer, "Name:" a label alone. Written without one large pattern on purpose:
+ *  such a pattern tries every way to divide spaces between its parts, which took hours for some newsletters. */
+function labelled(line: string): { form?: [label: string, answer: string]; alone?: string } {
+  const at = line.search(/[:：]/), before = at < 0 ? '' : line.slice(0, at).trim()
+  if (!before || before.length > 80) return {}
+  const label = before.replace(/^[*•-]+/, '').replace(/\*$/, '').trim(), answer = line.slice(at + 1).trim()
+  if (!label || label.length > 50) return {}
+  return answer && answer !== '*' ? { form: [label, answer] } : { alone: label }
+}
+
 /** `form` is true when the text has labelled lines for a name and a way to reach the person. */
 export interface Enquiry { person: PersonInput; values: Record<string, string>; message: string; form: boolean }
 
@@ -52,7 +63,8 @@ export function parseEnquiry(text: string, fields: Pick<Field, 'id' | 'name'>[])
   const values: Record<string, string> = {}
   const body: string[] = [], found = new Set<string>()
   let waiting: string | null = null
-  for (const line of text.replace(/\r/g, '').split('\n')) {
+  // Newsletters hold long runs of spaces that nobody sees.
+  for (const line of text.replace(/\r/g, '').replace(/[^\S\n]{4,}/g, ' ').split('\n')) {
     const chat = line.match(WHATSAPP)
     if (chat) {
       const who = chat[1]!.trim().replace(/^~\s*/, '')
@@ -63,11 +75,10 @@ export function parseEnquiry(text: string, fields: Pick<Field, 'id' | 'name'>[])
     }
     const content = chat ? chat[2]! : line
     body.push(content)
-    const form = content.match(/^\s*[*•-]*\s*([^:：]{1,50}?)\s*\*?\s*[:：]\s*(.+?)\s*$/u)
-    const target = form && !form[2]!.startsWith('//') ? matchLabel(form[1]!, fields) : null
+    const { form, alone } = labelled(content)
+    const target = form && !form[1].startsWith('//') ? matchLabel(form[0], fields) : null
     // Some forms put the label on one line and the answer on the next.
-    const alone = !form && content.match(/^\s*\*?([^:：]{1,50}?)\*?\s*[:：]\s*\*?\s*$/u)
-    if (alone) { waiting = matchLabel(alone[1]!, fields); continue }
+    if (alone) { waiting = matchLabel(alone, fields); continue }
     if (waiting && content.trim()) {
       const w: string = waiting
       waiting = null
@@ -80,8 +91,8 @@ export function parseEnquiry(text: string, fields: Pick<Field, 'id' | 'name'>[])
     }
     if (!form || !target) continue
     found.add(target)
-    if (target in LABELS) { const p = target as keyof typeof LABELS; if (!person[p] || (chat && p === 'name')) person[p] = form[2]!.replace(/\*+$/, '') }
-    else values[target] ??= form[2]!
+    if (target in LABELS) { const p = target as keyof typeof LABELS; if (!person[p] || (chat && p === 'name')) person[p] = form[1].replace(/(?<!\*)\*+$/, '') }
+    else values[target] ??= form[1]
   }
   const message = body.join('\n').trim()
   const both = person.name.match(/^"?([^"<]*?)"?\s*<([^<>\s]+@[^<>\s]+)>$/)

@@ -14,6 +14,8 @@ assert.ok(dmg, 'Run npm run dist first')
 execFileSync('hdiutil', ['attach', join('dist', dmg), '-nobrowse', '-readonly', '-mountpoint', mount], { stdio: 'ignore' })
 try { cpSync(join(mount, 'Asistoo.app'), join(dir, 'Asistoo.app'), { recursive: true, verbatimSymlinks: true }) } finally { execFileSync('hdiutil', ['detach', mount], { stdio: 'ignore' }) }
 execFileSync('codesign', ['--verify', '--deep', '--strict', join(dir, 'Asistoo.app')])
+// The helper that clicks and types is there, signed and answers. It is not asked to do anything.
+if (process.platform === 'darwin') assert.match(execFileSync('/bin/sh', ['-c', `(echo '{"id":1,"do":"trusted"}'; sleep 8) | "$0"`, join(dir, 'Asistoo.app/Contents/Resources/hands')], { timeout: 20_000 }).toString(), /"ok":\s*true/)
 const speech = process.env.SMOKE_VOICE
 if (speech) { mkdirSync(join(data, 'speech'), { recursive: true }); symlinkSync(speech, join(data, 'speech', basename(speech))) }
 

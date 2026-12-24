@@ -1,32 +1,36 @@
 {
   "name": "asistoo",
   "productName": "Asistoo",
-  "version": "0.5.0",
+  "version": "0.17.0",
   "private": true,
-  "license": "UNLICENSED",
-  "description": "A private, local-first assistant for work, content and learning.",
+  "license": "AGPL-3.0-only",
+  "homepage": "https://github.com/jubayer27/Asistoo",
+  "repository": { "type": "git", "url": "git+https://github.com/jubayer27/Asistoo.git" },
+  "description": "A private voice assistant for your computer. Runs on local AI: email, calendar, tasks, news and computer control.",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "npm run typecheck && electron-vite build",
+    "build": "npm run typecheck && node scripts/native.mjs && electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node scripts/test.mjs",
     "smoke": "node scripts/smoke.mjs",
     "smoke:agent": "node scripts/smoke-agent.mjs",
     "smoke:voice": "node scripts/smoke-voice.mjs",
+    "smoke:hands": "node scripts/smoke-hands.mjs",
+    "smoke:stop": "node scripts/smoke-stop.mjs",
+    "smoke:companion": "node scripts/smoke-companion.mjs",
+    "smoke:day": "node scripts/smoke-day.mjs",
+    "smoke:study": "node scripts/smoke-study.mjs",
+    "smoke:more": "node scripts/smoke-more.mjs",
     "smoke:dist": "node scripts/smoke-dist.mjs",
-    "dist": "npm run build && node scripts/dist.mjs"
+    "dist": "npm run build && node scripts/dist.mjs",
+    "smoke:mail": "node scripts/smoke-mail.mjs"
   },
   "dependencies": {
     "@fugood/whisper.node": "1.1.3",
     "better-sqlite3-multiple-ciphers": "^13.2.0",
-    "htmlparser2": "^10.1.0",
-    "imapflow": "^2.15.0",
-    "mailparser": "^3.15.5",
-    "nodemailer": "^10.6.7",
-    "sherpa-onnx-node": "2.0.4",
-    "zod": "^4.6.7"
+    "sherpa-onnx-node": "2.0.4"
   },
   "devDependencies": {
     "@types/mailparser": "^3.9.0",
@@ -40,14 +44,19 @@
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "hoodiecrow-imap": "^3.3.1",
+    "htmlparser2": "^10.1.0",
+    "imapflow": "^2.15.0",
     "lucide-react": "^1.93.0",
+    "mailparser": "^3.15.5",
+    "nodemailer": "^10.6.7",
     "playwright-core": "^1.66.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "smtp-server": "^3.22.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
   },
   "overrides": {
     "hoodiecrow-imap": {

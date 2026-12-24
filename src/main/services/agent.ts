@@ -9,6 +9,7 @@ import type { Db } from '../db/open'
 import type { CalendarStore } from './calendar-store'
 import type { Content } from './content'
 import type { Crm } from './crm'
+import type { Habits } from './habits'
 import type { MailStore } from './mail-store'
 import type { Store } from './store'
 
@@ -24,7 +25,7 @@ const short = (s: string, n = 70) => (s.length > n ? `${s.slice(0, n - 1).trimEn
 
 /** What makes the assistant an agent: what it remembers, the plan for the day, goals, and what it suggests by itself. None of it needs the AI. */
 export class Agent {
-  constructor(private db: Db, private p: { store: Store; crm: Crm; mailStore: MailStore; calStore: CalendarStore; content: Content; today(): TodayPage }, private now: () => Date = () => new Date()) {}
+  constructor(private db: Db, private p: { store: Store; crm: Crm; mailStore: MailStore; calStore: CalendarStore; content: Content; today(): TodayPage; habits?: Habits }, private now: () => Date = () => new Date()) {}
   private rows(sql: string, ...a: unknown[]) { return this.db.prepare(sql).all(...a) as Row[] }
   private run(sql: string, ...a: unknown[]) { return this.db.prepare(sql).run(...a) }
   private today() { return toDay(this.now()) }
@@ -85,6 +86,7 @@ export class Agent {
     return [Math.max(from, clock), clock > to - 30 ? Math.max(1320, Math.min(1439, clock + 60)) : to]
   }
   private events(d: string): CalEvent[] { return this.p.calStore.list(d, d).filter((e) => e.myStatus !== 'declined') }
+  private minutes(title: string) { return this.p.habits?.minutes(title) ?? guessMinutes(title) }
   /** Puts what matters into the free time around the meetings. Nothing is saved here. */
   plan(d = this.today()): DayPlan {
     const today = this.today(), open = this.p.store.listTasks('open'), page = d === today ? this.p.today() : null, blocks = new Map<string, Omit<Block, 'missed'>>()
@@ -92,17 +94,20 @@ export class Agent {
     if (page) { add(page.focus); add(page.attention.flatMap((a) => (a.task && (a.task.dueDate ? a.task.dueDate <= today : true) ? [a.task] : []))) }
     add(open.filter((t) => (d === today ? !!t.dueDate && t.dueDate <= d : t.dueDate === d)))
     add(open.filter((t) => t.priority === 3 && !t.dueDate))
-    const must = new Set(pick.keys())
+    const must = new Set(pick.keys()), over: Task[] = []
     // A light day has room for what is due soon.
-    const sum = () => [...pick.values()].reduce((n, t) => n + (t.minutes ?? guessMinutes(t.title)), 0)
+    const sum = () => [...pick.values()].reduce((n, t) => n + (t.minutes ?? this.minutes(t.title)), 0)
     for (const t of open.filter((x) => x.dueDate && x.dueDate > d && x.dueDate <= addDays(d, 2) && !x.dueTime && x.repeat === 'none')) if (sum() < 150) add([t])
-    const todos: Todo[] = [...pick.values()].slice(0, 14).map((t) => ({ id: t.id, minutes: t.minutes ?? guessMinutes(t.title), at: t.dueDate === d ? t.dueTime : null }))
+    const best = this.p.habits?.best() ?? null, room = this.p.habits?.room(d) ?? null
+    // What can wait is left out when the day would hold more than usually gets done. Fixed times and important things always stay.
+    if (room) for (const t of [...pick.values()].reverse()) if (sum() > room && t.priority < 3 && !(t.dueDate === d && t.dueTime) && pick.size > 3 && !page?.focus.some((f) => f.id === t.id)) { pick.delete(t.id); over.push(t) }
+    const todos: Todo[] = [...pick.values()].slice(0, 14).map((t) => ({ id: t.id, minutes: t.minutes ?? this.minutes(t.title), at: t.dueDate === d ? t.dueTime : null })).map((t) => (best && !t.at && t.minutes >= 40 ? { ...t, best } : t))
     const mail = d === today ? this.p.mailStore.list({ box: 'reply' }) : []
     if (mail.length) todos.splice(Math.min(1, todos.length), 0, { id: 'email', minutes: Math.min(60, mail.length * 10 + 5) })
     const busy = this.events(d).filter((e) => !e.allDay).map((e): [number, number] => [toDay(new Date(e.start)) < d ? 0 : toMinutes(toTime(new Date(e.start))), toDay(new Date(e.end)) > d ? 1440 : toMinutes(toTime(new Date(e.end)))])
     const r = layOut(todos, busy, this.hours(d))
     for (const x of r.placed) blocks.set(x.id, { id: randomUUID(), start: fromMinutes(x.start), end: fromMinutes(x.end), kind: x.id === 'email' ? 'email' : 'task', taskId: x.id === 'email' ? null : x.id, title: x.id === 'email' ? `Answer ${mail.length === 1 ? `${mail[0]!.name}'s email` : `${mail.length} emails`}` : pick.get(x.id)!.title })
-    return { blocks: [...blocks.values()], left: r.left.flatMap((x) => (must.has(x) ? pick.get(x)! : [])) }
+    return { blocks: [...blocks.values()], left: r.left.flatMap((x) => (must.has(x) ? pick.get(x)! : [])).concat(over.filter((t) => must.has(t.id))) }
   }
   savedBlocks(d = this.today()): Row[] { return this.rows('SELECT * FROM day_blocks WHERE day = ? ORDER BY start', day.parse(d)) }
   save(d: string, blocks: Omit<Block, 'missed'>[]) {
@@ -195,9 +200,12 @@ export class Agent {
     if (hour >= 17 && !page.reviewed && !page.isEmpty) add('review', 62, 'Look back at your day', page.doneToday.length ? `You finished ${page.doneToday.length} ${page.doneToday.length === 1 ? 'task' : 'tasks'}` : 'It only takes a minute', 'Review', { go: { page: 'evening' } })
 
     const hidden = new Set(this.rows('SELECT key FROM hushed WHERE until > ?', today).map((r) => r.key))
-    return out.filter((s) => !hidden.has(s.key)).sort((a, b) => b.score - a.score)
+    out.push(...(p.habits?.ahead() ?? []))
+    const shown = out.filter((s) => !hidden.has(s.key))
+    return (p.habits?.weigh(shown) ?? shown).sort((a, b) => b.score - a.score)
   }
   home(): AgentHome {
+    this.p.habits?.observe()
     return { blocks: this.blocks(), suggestions: this.offers().slice(0, 12).map(({ key, text, why, button, go }) => ({ key, text, why, button, go })), goals: this.goals(), memories: this.memories(), tell: this.tells() }
   }
   purge() { this.run('DELETE FROM day_blocks WHERE day < ?', addDays(this.today(), -30)); this.run('DELETE FROM hushed WHERE until <= ?', this.today()) }

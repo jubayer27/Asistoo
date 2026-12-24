@@ -50,7 +50,7 @@ export function MailPage({ selected, compose }: { selected: string | null; compo
         {trouble.map((a) => <Trouble key={a.id} account={a} />)}
         <div className="note-scroll">
           {threads?.map((t) => <Row key={t.id} t={t} labels={labels ?? []} on={t.id === selected} />)}
-          {threads && !threads.length && <p className="none">{accounts.some((a) => a.state === 'syncing' && !a.lastSync) ? 'Downloading the last 60 days…' : { reply: 'Every email is answered.', waiting: 'You are not waiting for anyone.', inbox: 'Your inbox is empty.', all: 'No email here.' }[box]}</p>}
+          {threads && !threads.length && <p className="none">{accounts.some((a) => a.state === 'syncing' && !a.lastSync) ? 'Downloading recent email…' : { reply: 'Every email is answered.', waiting: 'You are not waiting for anyone.', inbox: 'Your inbox is empty.', all: 'No email here.' }[box]}</p>}
         </div>
       </div>
       {fresh ? <div className="thread"><h1>New email</h1><Composer key={fresh.draft.to} start={fresh.draft} name={fresh.name} saved={fresh.saved} close={() => setFresh(null)} add={offer} added={() => setOffer('')} /></div>

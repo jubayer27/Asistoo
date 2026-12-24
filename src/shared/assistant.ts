@@ -1,12 +1,17 @@
+import { more } from './more'
+import { moneyAsk, spending } from './money'
+import { thinkAlong } from './companion'
 import { configure, configureAny } from './config'
 import { parseCapture } from './capture'
 import { addDays, toDay, toTime } from './dates'
+import { daily as usual } from './daily'
+import { everyday, request } from './everyday'
 import type { SearchHit } from './types'
 
 export interface Ref { kind: SearchHit['kind']; id: string; title: string }
 /** Something the assistant did, or wants to do. */
-export interface Act { text: string; state: 'done' | 'waiting' | 'declined' | 'undone' | 'failed'; ref: Ref | null; canUndo: boolean }
-export interface Message { id: string; role: 'user' | 'assistant'; text: string; acts: Act[]; sources: Ref[]; at: string }
+export interface Act { text: string; state: 'done' | 'waiting' | 'declined' | 'undone' | 'failed'; ref: Ref | null; canUndo: boolean; /** Only an idea, so nothing waits for the answer. */ idea?: boolean }
+export interface Message { id: string; role: 'user' | 'assistant'; text: string; acts: Act[]; sources: Ref[]; at: string; /** The cloud AI that helped with it, or empty. */ cloud?: string; /** Said before what was done, but not shown. */ lead?: string; /** Only a click or some typing, which the user sees. */ quiet?: boolean; /** It goes on listening for clicks and typing. */ mode?: '' | 'stay' | 'dictate'; /** It is read aloud to the end. */ full?: boolean; /** Part of a longer conversation, so the next answer is waited for. */ more?: boolean }
 /** Where the main window should go after a command. */
 export type Go = { page: string } | { board: string } | { ref: Ref }
 
@@ -20,7 +25,12 @@ export interface AssistantHome { messages: Message[]; routines: Routine[]; place
 export interface VoiceModel { id: string; name: string; about: string; mb: number; ready: boolean }
 export interface VoicePrefs { model: string; languages: string[]; voice: string; speed: number; follow: boolean; ready: boolean; speak: boolean; shortcut: string
   /** Waiting for the name to be said. */
-  wake: boolean; wakeName: string; mine: boolean; pluggedOnly: boolean; pausedUntil: string; patience: number; quietInVideo: boolean }
+  wake: boolean; wakeName: string; mine: boolean; pluggedOnly: boolean; pausedUntil: string; patience: number; quietInVideo: boolean
+  /** The small window for talking: how wide, and in which corner. */
+  look: 'small' | 'normal'; corner: Corner }
+export type Corner = 'right' | 'left' | 'middle' | 'top'
+export const CORNERS: [Corner, string][] = [['right', 'Bottom right'], ['left', 'Bottom left'], ['middle', 'Bottom middle'], ['top', 'Top right']]
+export const LOOKS: ['small' | 'normal', string][] = [['small', 'Small'], ['normal', 'Normal']]
 export type EarState = 'on' | 'off' | 'paused' | 'battery' | 'blocked' | 'missing'
 export interface VoiceSetup extends VoicePrefs { models: VoiceModel[]; download: { id: string; percent: number } | null; error: string; shortcutOk: boolean; natural: { mb: number; ready: boolean; percent: number | null; error: string }; mic: 'ok' | 'ask' | 'blocked'
   ear: { mb: number; ready: boolean; percent: number | null; error: string }; listening: EarState; knowsMe: boolean }
@@ -29,7 +39,7 @@ export const SHORTCUTS: [string, string, string][] = [['CommandOrControl+Shift+S
 
 const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
 const pad = (n: number) => String(n).padStart(2, '0')
-const MONTH = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*'
+export const MONTH = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*'
 const DAYPART: Record<string, string> = { morning: '09:00', afternoon: '14:00', evening: '18:00', night: '20:00' }
 
 // Bangla words for dates and times. Longer words come first, because some contain shorter ones.
@@ -103,7 +113,7 @@ export type Command = { tool: string; args: Record<string, unknown> } | 'yes' | 
 const DAY = '(today|tonight|this (?:morning|afternoon|evening)|tomorrow|the day after tomorrow|(?:on |this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day)'
 const MINE = new RegExp(`^(?:so |and )?what(?:'?s| is| are| (do i have|have i got))( on)?(?: (?:my|the))?(?: (schedule|calendar|agenda|plans?|day|tasks?|to-?do(?: list)?|meetings?|events?))?(?: (?:planned|scheduled|due|on|for|like|look like))*(?: ${DAY})?$`, 'i')
 /** Greetings and questions about the own day. The app can answer these itself, at once and without mistakes. */
-export function smallTalk(raw: string): { what: 'hello' | 'up' | 'how' | 'thanks' | 'help' | 'time' | 'date' | 'day' | 'urgent' | 'next' | 'now' | 'week' | 'brief' | 'me' | 'goals' | 'did' | 'people'; day?: string } | null {
+export function smallTalk(raw: string): { what: 'said' | 'missed' | 'hello' | 'up' | 'how' | 'thanks' | 'help' | 'time' | 'date' | 'day' | 'urgent' | 'next' | 'now' | 'week' | 'brief' | 'me' | 'goals' | 'did' | 'people'; day?: string } | null {
   const s = raw.trim().replace(/[.!?]+$/g, '').replace(/[,.!?]+\s/g, ' ').replace(/\s+/g, ' ').replace(/’/g, "'")
   const hi = "(?:hi|hello|hey|hiya|good (?:morning|afternoon|evening)|assalamu ?alaikum|salam)(?: there| asistoo| assistant| again)*"
   // "What's up" is often heard as "WhatsApp". After a greeting nobody means the app.
@@ -130,14 +140,24 @@ export function smallTalk(raw: string): { what: 'hello' | 'up' | 'how' | 'thanks
 
 /** Common commands that need no AI, so they work at once and even without Ollama. */
 export function quick(raw: string, now = new Date()): Command | null {
-  const s = raw.trim().replace(/[.!?।]+$/, '').replace(/^(?:(?:hey|ok|okay|please|asistoo|can you|could you|would you)[,\s]+)+/i, '').replace(/[,\s]+please$/i, '').trim()
+  const s = request(raw) || raw.trim()
   if (/^(yes|yeah|yep|sure|do it|go ahead|confirm|yes,? (please|do it)|হ্যাঁ|হ্যা|ঠিক আছে)$/i.test(s)) return 'yes'
-  if (/^(no|nope|cancel|don'?t|do not|never ?mind|forget it|না)$/i.test(s)) return 'no'
+  if (/^(no|nope|cancel|stop|stop it|don'?t|do not|never ?mind|forget it|না|থামো)$/i.test(s)) return 'no'
   if (/^undo( that| it)?$/i.test(s)) return 'undo'
+  const extra = more(s) ?? usual(s, now)
+  if (extra) return extra
+  const spent = spending(s, now)
+  if (spent) return { tool: 'money_add', args: { entries: spent } }
+  const money = moneyAsk(s)
+  if (money) return { tool: 'money_report', args: { ...money } }
   const change = configure(s)
   if (change) return change
+  const daily = everyday(s)
+  if (daily) return daily
   const talk = smallTalk(s)
   if (talk) return { tool: 'answer', args: talk }
+  const along = thinkAlong(s)
+  if (along) return { tool: 'think_along', args: along }
   const bangla = remindBangla(s, now)
   if (bangla) return bangla
   if (/^(?:re-?)?(?:plan|organi[sz]e|schedule|arrange|sort out)(?: out)?(?: the rest of)? (?:my |the )?(?:rest of (?:my |the )?)?(?:day|today)(?: again| for me)?$|^(?:আমার )?(?:আজকের |আজ )?দিনটা (?:প্ল্যান|সাজি)\S*.*$/i.test(s)) return { tool: 'plan_day', args: {} }
@@ -152,6 +172,8 @@ export function quick(raw: string, now = new Date()): Command | null {
   // A day alone moves a task or an event. Which one it is, is decided by what exists.
   if ((m = s.match(/^(?:move|push|postpone|shift|reschedule|delay) (?:my |the )?(.+?) (?:to|until|till) (.+)$/i)) && readWhen(m[2]!, now) && !/\b(and|all|every|everything|tasks|stage)\b/i.test(m[1]!)) return { tool: /\b(meeting|event|appointment|class|session|interview)\b|^(?:next )?call$/i.test(m[1]!) ? 'move_event' : 'move_task', args: /\b(meeting|event|appointment|class|session|interview)\b|^(?:next )?call$/i.test(m[1]!) ? { event: m[1], when: m[2] } : { task: m[1], when: m[2] } }
   if ((m = s.match(/^(?:mark|set|tick|check) (?:off )?(?:my |the )?(.+?)(?: task)? (?:as |off as )?(?:done|finished|complete[d]?|off)$/i) ?? s.match(/^i(?:'ve| have)? (?:just |already )?(?:finished|completed|done|did)(?: with)? (?:my |the )?(.+?)(?: task)?$/i) ?? s.match(/^(?:finished|completed|done)(?: with)? (?:my |the )?(.+?)(?: task)?$/i) ?? s.match(/^(?:my |the )?(.+?)(?: task)? is (?:done|finished|complete[d]?)$/i)) && !/\b(and|all|everything|nothing|what|who|which)\b/i.test(m[1]!)) return { tool: 'finish_task', args: { task: m[1] } }
+  // "I already paid the rent": only when that is one of the tasks, which the app checks.
+  if ((m = s.match(/^i(?:'ve| have)? (?:(?:just|already) )?(?:paid|sent|called|phoned|bought|submitted|booked|ordered|posted|uploaded|renewed|signed|printed|collected|cleaned|fixed|emailed) (?:for )?(?:my |the |a )?(.+?)(?: already| now| today| just now)?$/i)) && m[1]!.split(' ').length <= 5 && !/\b(and|but|because|that|he|she|they|for|who|yesterday)\b/i.test(m[1]!)) return { tool: 'finish_task', args: { task: m[1] } }
   if ((m = s.match(/^(?:delete|remove|cancel) (?:my |the )?(.+? task|task .+|it|that|this)$/i))) return { tool: 'delete_task', args: { task: m[1]!.replace(/^task | task$/gi, '') } }
   if ((m = s.match(/^(?:don'?t forget|remember|make sure) (?:to|that i) (.+)$/i))) m = [m[0], m[1]!] as unknown as RegExpMatchArray
   // "Call Nadia tomorrow at 5": something to do on a day, without "remind me".
@@ -161,14 +183,18 @@ export function quick(raw: string, now = new Date()): Command | null {
     const t = parseCapture(spokenWhen(m[1]!, now), now), title = t.title.replace(/[,\s]+(by|on|at|before|for)$/i, '').replace(/[,\s]+$/, '')
     return { tool: 'add_task', args: { title: title.charAt(0).toUpperCase() + title.slice(1), when: t.dueDate ? `${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ''}` : '', priority: t.priority === 3 ? 'high' : 'normal' } }
   }
+  // "Add buying coffee to my tasks for tonight"
+  if ((m = s.match(/^(?:add|put) (.+?) (?:to|on|in) (?:my |the )?(?:tasks?|task list|to-?do(?: list)?)(?: (?:for |on |by )?(.+))?$/i)) && !/\band\b|,/i.test(m[1]!) && (!m[2] || readWhen(m[2], now))) { const title = m[1]!.replace(/^(?:a |an |the )(?=task|reminder)/i, ''), w = m[2] ? readWhen(m[2], now) : null; return { tool: 'add_task', args: { title: title.charAt(0).toUpperCase() + title.slice(1), when: w ? `${w.day}${w.time ? ` ${w.time}` : ''}` : '', priority: 'normal' } } }
   if ((m = s.match(/^(?:take|make|add|write) (?:a |down )?note(?: that|:|,)?\s+(.+)$/i) ?? s.match(/^note (?:that|down)\s+(.+)$/i))) return { tool: 'add_note', args: { title: m[1]!.length > 60 ? '' : m[1], text: m[1]!.length > 60 ? m[1] : '' } }
   if ((m = s.match(/^(?:search|google)(?: (google|youtube|linkedin|maps|wikipedia))?(?: for)? (.+)$/i)) && (m[1] || /^google/i.test(s))) return { tool: 'search_web', args: { site: (m[1] ?? 'google').toLowerCase(), query: m[2] } }
+  if ((m = s.match(/^(?:look up|(?:search|look) (?:the (?:web|internet)|online)(?: for)?) (.+)$/i) ?? s.match(/^(?:search(?: for)?|find|look for) (.+?) (?:online|on the (?:web|internet)|on google)$/i))) return { tool: 'search_web', args: { site: 'google', query: m[1] } }
+  if ((m = s.match(/^search(?: for)? (.+)$/i)) && !/\b(?:my|in (?:my|the) )/i.test(m[1]!)) return { tool: 'search', args: { query: m[1] } }
   if ((m = s.match(/^(?:set |turn )?(?:the )?volume (?:to |at )?(\d{1,3})(?: ?%| percent)?$/i))) return { tool: 'volume', args: { change: m[1] } }
-  if ((m = s.match(/^(?:turn )?(?:the )?(?:volume|sound) (up|down|off|on)$/i) ?? s.match(/^turn (up|down|off|on) the (?:volume|sound)$/i))) return { tool: 'volume', args: { change: { up: 'up', down: 'down', off: 'mute', on: 'unmute' }[m[1]!.toLowerCase()] } }
-  if ((m = s.match(/^(mute|unmute)(?: the)?(?: sound| volume| computer| mac)?$/i))) return { tool: 'volume', args: { change: m[1]!.toLowerCase() } }
-  if (/^turn off the (screen|display)$/i.test(s)) return { tool: 'screen_off', args: {} }
-  if ((m = s.match(/^(?:run |start |do )(?:the |my )?(.+?)(?: routine)?$/i)) || (m = s.match(/^(.+?) routine$/i))) return { tool: 'run_routine', args: { name: m[1], said: s } }
-  if ((m = s.match(/^(?:open|launch|show|go to|show me)(?: the| my| up)? (.+?)(?: app| page| website)?$/i))) return { tool: 'open', args: { what: m[1] } }
+  if ((m = s.match(/^(?:turn )?(?:the )?(?:volume|sound) (up|down|off|on)$/i) ?? s.match(/^turn (up|down|off|on) the (?:volume|sound)$/i) ?? s.match(/^turn (?:it|that|this|the music|the song) (up|down)$/i) ?? s.match(/^turn (up|down) (?:the |my )?(?:music|song|sound|volume)$/i) ?? (/^(?:lower|decrease|reduce) (?:the |my )?(?:volume|sound|music)$/i.test(s) ? ['', 'down'] : /^(?:raise|increase) (?:the |my )?(?:volume|sound|music)$/i.test(s) ? ['', 'up'] : null) ?? (/^(?:make it |play it )?louder$|^(?:the music is |it'?s )?too quiet$/i.test(s) ? ['', 'up'] : /^(?:make it |play it )?(?:quieter|softer)$|^(?:the music is |it'?s )?too loud$/i.test(s) ? ['', 'down'] : null))) return { tool: 'volume', args: { change: { up: 'up', down: 'down', off: 'mute', on: 'unmute' }[m[1]!.toLowerCase()] } }
+  if ((m = s.match(/^(mute|unmute)(?: the| my)?(?: sound| volume| computer| mac| laptop| music)?$/i))) return { tool: 'volume', args: { change: m[1]!.toLowerCase() } }
+  if (/^(?:turn|switch) off (?:the |my )?(screen|display|monitor)$|^(?:turn|switch) (?:the |my )?(?:screen|display) off$/i.test(s)) return { tool: 'screen_off', args: {} }
+  if ((m = s.match(/^(?:run |start |do (?!(?:i|you|we|they|not)\b))(?:the |my )?(.+?)(?: routine)?$/i)) || (m = s.match(/^(.+?) routine$/i))) return { tool: 'run_routine', args: { name: m[1], said: s } }
+  if ((m = s.match(/^(?:open|launch|show|go to|show me|take me to|bring up|pull up|switch to|get me)(?: the| my| up)? (.+?)(?: app| page| website)?$/i))) return { tool: 'open', args: { what: m[1] } }
   if ((m = s.match(/^(?:quit|close) (.+?)(?: app)?$/i))) return { tool: 'quit_app', args: { app: m[1] } }
   return configureAny(s)
 }
@@ -185,12 +211,18 @@ function todoList(s: string, now: Date): Command | null {
 }
 /** "Call Rahim at 4 and Nadia at 5" are two tasks, which is for the AI to take apart. */
 const twoTimes = (s: string) => { const parts = s.split(/\s+and\s+|,\s*/i); return parts.length > 1 && parts.filter((p) => /\bat \w+|\d\s?[ap]m\b/i.test(p)).length > 1 }
+/** Whether a request has all it needs, so that there is no reason to wait for more words. */
+export function complete(text: string, now = new Date()): boolean {
+  const c = quick(text, now)
+  if (!c || typeof c === 'string') return !!c
+  return ['music', 'computer', 'window', 'page', 'briefing', 'city_time', 'currency', 'weather', 'clipboard', 'answer', 'volume', 'screen_off', 'plan_day', 'settings_info', 'guide', 'finish_task', 'money_report', 'news', 'inbox', 'quit_all', 'panel'].includes(c.tool) || (c.tool === 'hands' && ['key', 'scroll', 'numbers', 'mode'].includes(String(c.args.do))) || (c.tool === 'change_setting' && /^(?:on|off|start|slower|faster|normal)$/.test(String(c.args.value))) || (['add_task', 'move_task', 'move_event', 'move_tasks'].includes(c.tool) && /\d{1,2}:\d{2}|\b[ap]m\b/i.test(spokenWhen(text, now)))
+}
 /** Several requests in one sentence. Null unless every part is a clear request by itself. */
 export function several(raw: string, now = new Date()): { tool: string; args: Record<string, unknown> }[] | null {
   const s = raw.trim().replace(/[.!?।]+$/, ''), parts = s.split(/\s*(?:[;.!?]\s+|,?\s*\b(?:and then|and also|then also|and|then)\b\s+|,\s*(?=(?:remind|add|open|move|mark|set|turn|search|google|remember|take|note|plan)\b))/i).map((x) => x.trim()).filter(Boolean)
   if (parts.length < 2 || parts.length > 6) return null
   const out = parts.map((p) => quick(p, now))
-  return out.every((c): c is { tool: string; args: Record<string, unknown> } => !!c && typeof c === 'object' && !['answer', 'run_routine', 'settings_info', 'guide'].includes(c.tool) && !Object.values(c.args).some((v) => /^(?:it|that|this|him|her|them)$|\b(him|her|them)\b/i.test(String(v)))) ? out : null
+  return out.every((c): c is { tool: string; args: Record<string, unknown> } => !!c && typeof c === 'object' && !['answer', 'briefing', 'page', 'ask_web', 'run_routine', 'settings_info', 'guide'].includes(c.tool) && !Object.values(c.args).some((v) => /^(?:it|that|this|him|her|them)$|\b(him|her|them)\b/i.test(String(v)))) ? out : null
 }
 
 const plain = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()
@@ -200,12 +232,14 @@ export function distance(a: string, b: string): number {
   return row[b.length]!
 }
 const alike = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4 && (b.startsWith(a) || distance(a, b) <= (a.length >= 8 ? 2 : 1)))
+/** "Paying" and "pay" are the same word. */
+const root = (w: string) => (w.length > 5 ? w.replace(/(?:ing|ed|es|s)$/, '') : w.length > 3 ? w.replace(/s$/, '') : w).replace(/e$/, '')
 /** Finds what a spoken or typed name means. The best group is returned, so more than one result means the name is not clear. */
 export function named<T>(say: string, list: T[], name: (x: T) => string): T[] {
   const q = plain(say), words = q.split(' ')
   if (!q) return []
   const all = list.map((x) => ({ x, n: plain(name(x)) })).filter((o) => o.n)
-  for (const test of [(n: string) => n === q, (n: string) => n.replaceAll(' ', '') === q.replaceAll(' ', ''), (n: string) => ` ${n} `.includes(` ${q} `), (n: string) => words.every((w) => n.split(' ').includes(w)), (n: string) => words.every((w) => n.split(' ').some((x) => alike(w, x)))]) {
+  for (const test of [(n: string) => n === q, (n: string) => n.replaceAll(' ', '') === q.replaceAll(' ', ''), (n: string) => ` ${n} `.includes(` ${q} `), (n: string) => words.every((w) => n.split(' ').includes(w)), (n: string) => words.every((w) => n.split(' ').some((x) => alike(w, x))), (n: string) => words.every((w) => n.split(' ').some((x) => root(w) === root(x)))]) {
     const hit = all.filter((o) => test(o.n))
     if (hit.length) return hit.map((o) => o.x)
   }

@@ -10,7 +10,7 @@ One desktop app for people who run a business, build a personal brand and study 
 
 1. **Today first.** The app opens on what matters now, not on a menu of tools.
 2. **AI prepares, you approve.** Nothing is sent, published or deleted without your click.
-3. **Local and private.** Data and AI stay on the user's computer. No paid API is needed.
+3. **Local and private.** Data stays on the user's computer, and so does the AI that works with it. No paid API is needed. A cloud AI is optional and only gets what is not private.
 4. **Useful without AI.** If the model is off or wrong, every core feature still works by hand.
 5. **Everything is connected.** An email links to a person, their application, the meeting and the follow-up.
 
@@ -38,7 +38,7 @@ One desktop app for people who run a business, build a personal brand and study 
 - "Waiting for reply" tracking and follow-up reminders
 
 ### Pipelines (contacts and applications)
-- Customizable boards. Uniapply starts with two:
+- Customizable boards. A student recruitment business starts with two:
   - **Students:** Enquiry > Counselling > Documents > Applied > Offer > Visa > Enrolled
   - **B2B:** New lead > Contacted > Meeting > Agreement > Active partner
 - One student can have several applications, each with university, course, intake, deadline and status
@@ -63,6 +63,11 @@ One desktop app for people who run a business, build a personal brand and study 
 - Brainstorming for titles, hooks, outlines and scripts
 - Turn one video into LinkedIn and Facebook posts
 - Content calendar, with YouTube and Facebook Page results
+
+### Money
+- Expenses and income by voice or by hand, with categories that it learns from corrections
+- Reports for a week, a month, a year or any dates, compared fairly with the time before
+- Only what the user enters: no bank connection, and it never moves money
 
 ### News and learning
 - Sources: RSS, Hacker News, GitHub releases and chosen blogs
@@ -120,7 +125,7 @@ Any record can link to any other. This is what makes it one app rather than ten 
 
 ## 6. Build stages
 
-**Status:** all stages are built, with three parts of stage 9 still open: a signed installer (needs an Apple Developer account), automatic updates (need a signed app and hosting), and building and testing on Windows and Linux. Version 0.5.0 adds a wake word, voice recognition of the owner and settings by voice ([learning plan](docs/LEARNING-PLAN.md), stages 1 to 3). Speech has been tested with generated voices, not yet with a real microphone. Email and Google Calendar have been tested with stand-in servers on this computer, not yet with a real Google account. Document files cannot be attached to a card yet; the checklist tracks them by name.
+**Status:** all stages are built, with three parts of stage 9 still open: a signed installer (needs an Apple Developer account), automatic updates (need a signed app and hosting), and building and testing on Windows and Linux. Version 0.5.0 adds a wake word, voice recognition of the owner and settings by voice ([companion plan](docs/LEARNING-PLAN.md), stages 1 to 3). Everything from here on, up to version 1.0, is in the companion plan. Speech has been tested with generated voices, not yet with a real microphone. Email and Google Calendar have been tested with stand-in servers on this computer, not yet with a real Google account. Document files cannot be attached to a card yet; the checklist tracks them by name.
 
 Each stage ends with something usable. Do not start the next until the current one is part of daily use.
 
@@ -128,7 +133,7 @@ Each stage ends with something usable. Do not start the next until the current o
 |---|---|---|
 | **1. Foundation** | App window, design, encrypted database, tasks, notes, search, backup, sample data | You can run your daily tasks and notes in it |
 | **2. Business core** | Contacts, student and B2B pipelines, applications, documents, follow-ups, Today page | Every active student has a status and next step |
-| **3. Email** | Account connection, inbox, sorting, summaries, draft replies, waiting-for-reply | You handle Uniapply email without opening Gmail |
+| **3. Email** | Account connection, inbox, sorting, summaries, draft replies, waiting-for-reply | You handle business email without opening Gmail |
 | **4. Calendar** | Google sync, availability, slot suggestions, meeting preparation and notes | A meeting goes from request to calendar in the app |
 | **5. Daily brief** | News, ranking, learning tracker, morning and evening review | You start the day here instead of several sites |
 | **6. Content studio** | Ideas, library, scripts, repurposing, calendar, YouTube and Facebook results, LinkedIn drafts | One video goes from idea to published posts |
@@ -143,7 +148,7 @@ Use your own data from stage 2 onward, with backups working first.
 | Area | Limit | Plan |
 |---|---|---|
 | LinkedIn | No general access to your feed or messages | Draft in the app, then publish or copy |
-| WhatsApp | Unofficial automation can get a number banned | Open chats from a contact and log notes; consider the official business API later |
+| WhatsApp | Unofficial automation can get a number banned | Open chats from a contact, draft replies that the user sends, and log notes; consider the official business API later |
 | Facebook | Page access needs Meta permissions, with review for public use | Start with your own Page |
 | Google | Public apps need verification | Users bring their own free key at first |
 | Email | Some work and school accounts block app passwords | Add provider sign-in later |
@@ -152,20 +157,19 @@ Use your own data from stage 2 onward, with backups working first.
 
 ## 8. Ownership and paid version
 
-- **For now:** private repository, all rights reserved, no open-source licence.
-- **Later options:** a free core with paid extras, or an open-source licence plus a commercial one.
-- **Possible paid features:** sync between devices, team access, mobile companion, advanced automations.
-- **Before accepting outside code:** have contributors sign an agreement, so a paid version stays possible.
-- **During development:** record the licence of every library and AI model, and avoid any that block a paid version.
+- **Since 0.17:** open source under AGPL-3.0. Whoever passes on a changed version, or runs one as a service, shares the source.
+- **Still possible:** paid extras or a commercial licence from the copyright holder, beside the open version.
+- **Outside code:** contributors agree in CONTRIBUTING.md that their code may also be offered under another licence.
+- **Libraries and models:** record the licence of each one, and avoid any that conflict with this.
 
 ## 9. Not in the first public release
 
-Mobile app, team accounts, cloud sync, video editing, accounting, unattended sending, and unrestricted computer control.
+Mobile app, team accounts, cloud sync, video editing, accounting, unattended sending, payments, and unrestricted computer control. The companion plan adds a fixed list of things it can do on the computer.
 
 ## 10. Decisions so far
 
 - Every pipeline is editable, so any user can build their own stages, fields and checklists. Templates are only starting points.
-- Uniapply enquiries: B2B mostly by email and sometimes WhatsApp, students mostly by WhatsApp, and both through the website.
+- Enquiries in the first use case: B2B mostly by email and sometimes WhatsApp, students mostly by WhatsApp, and both through the website.
 - WhatsApp stays manual for now: paste a message to create a card, and open the chat from the card.
 - Email: Gmail or Google Workspace, connected with an app password. Any other IMAP service also works.
 - Google Calendar: each user connects through their own free Google Cloud project, because Google requires public apps to be verified. The calendar also works without Google.
@@ -182,11 +186,25 @@ Mobile app, team accounts, cloud sync, video editing, accounting, unattended sen
 - Content: the app never publishes by itself. It copies the text and opens the place; you paste, publish, and mark it as published.
 - Content: YouTube views and likes come from YouTube's public channel feed, with no sign-in and no key. It lists the 15 newest videos. Facebook and LinkedIn numbers are typed in by hand.
 - Content: AI text is always shown first. It never replaces your own text without a click, and there is an undo.
-- Assistant: what you ask for yourself is done at once and can be undone. After it has read text from other people, such as an email, it asks before it changes anything.
-- Assistant: it has no way to send, publish, delete or invite. It can draft a reply, which you send.
+- Assistant: what you ask for yourself is done at once and can be undone. After it has read text from other people, such as an email, it asks before it changes anything. Since 0.6 it asks only when the detail itself comes from someone else's text, and opening an installed app never asks (companion plan, chapter 4).
+- Assistant: it cannot publish or invite. An email goes out only after the exact text was shown and read to you and you then said "send it". A plain yes is not enough, and a text that changed in between is read again. The AI has no tool for sending.
 - Assistant: the confirmation of what was done is written by the app, not by the AI, so it cannot claim something that did not happen. A date, time or name that is not clear is asked, not guessed.
+- Web answers: DuckDuckGo's plain page and Wikipedia, without an account. One search at a time with a pause of six seconds. When DuckDuckGo asks for a person, it is left alone for an hour and never worked around.
 - Assistant: simple commands, such as reminders, opening things and routines, work without AI.
 - Voice: English and Bangla first, other languages can be chosen. Recordings are never stored or sent. The always-listening wake word comes later.
+- Voice control (since 0.13): a small native helper clicks and types, only when the user says so. The AI may only use words the user said. Files are never replaced or deleted for good, except by emptying the bin after a yes.
+- Studying (since 0.15): an assignment or exam has a real task, so there is one date and one place to tick it. The AI plans steps, makes notes and questions from the user's own files. It never writes the assignment.
+- Rest (since 0.15): no steady work while nobody uses the app. Speech is looked for only when there is sound, models stay ready for ten minutes after use, and fetching slows down on battery or when the user is away. `scripts/measure-idle.mjs` guards this.
+- Daily commands (since 0.16): news, briefing, email, meetings and searching are read by fixed rules in src/shared/daily.ts before the AI. Every new wording goes into tests/requests.txt.
+- Talk window (since 0.16): exactly as large as what it shows, in a corner the user chooses.
+- Other systems (since 0.16): src/main/services/elsewhere.ts. Names and texts reach a script only as values.
+- Cloud AI (since 0.17): everything goes through src/main/services/cloud.ts. Fixed rules in src/shared/cloud.ts decide what may leave, and when in doubt it stays. Each call that may use it says so in ai.ts. Email, people, files and tools never do. The key is sealed by the system and left out of undo.
+- Recording (since 0.14): only after the user starts it, always visible, ends after four hours. The sound is never stored.
+- WhatsApp: the app reads the open chat only when asked, and types a draft after a yes. It never presses send.
+- Phone: no server of ours. A page in the own Wi-Fi with a one-time code, and Apple Reminders. Both are off at first. People, emails and money never go to the phone.
+- Email: only the last 5 days are fetched and kept (since 0.12). The rest stays in the mailbox. Email that asks for work becomes a task, facts worth keeping become a note. The words come from the email itself, and nothing is ever carried out because of them.
+- Speed: background work runs in small steps with rests in between, screens reload at most five times a second and not while hidden, and every pattern that reads other people's text has to pass tests/speed.test.ts.
+- Size: Electron alone is most of the download. Another language would mean writing the app again, so the package is trimmed instead.
 
 ## 11. Still to decide
 

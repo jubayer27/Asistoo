@@ -16,7 +16,9 @@ import { CalendarStore } from '../src/main/services/calendar-store'
 import { Content } from '../src/main/services/content'
 import { Crm } from '../src/main/services/crm'
 import { Day } from '../src/main/services/day'
+import { Habits } from '../src/main/services/habits'
 import { Learning } from '../src/main/services/learning'
+import { Money } from '../src/main/services/money'
 import { MailStore } from '../src/main/services/mail-store'
 import { News } from '../src/main/services/news'
 import { Settings, type SettingsParts } from '../src/main/services/settings'
@@ -31,19 +33,21 @@ const pipe = (name = 'Students') => p.crm.listPipelines().find((l) => l.name ===
 const last = () => a.home().messages.at(-1)!
 const ask = async (t: string) => (await a.ask(t)).message.text
 const value = (name: string) => s.find(name).now()
+const onPhone = { page: false, tasks: false }
+const farAi = { on: false, uses: { questions: true, web: true, writing: false } }
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'asistoo-')); db = openApp(join(dir, 'a.db'), { raw: Buffer.alloc(32, 1) }); replies = []; login = false; started = []
   const clock = () => now, store = new Store(db, clock), crm = new Crm(db, store, clock), mailStore = new MailStore(db, clock), calStore = new CalendarStore(db, clock), learning = new Learning(db, clock), nothing = () => {}
   const ai = { chat: async () => { const r = replies.shift(); if (!r) throw new Error('Ollama is not running on this computer'); return r }, status: async () => ({ model: null }) } as unknown as Parts['ai']
   const content = new Content(db, new Web(), ai, nothing, clock), news = new News(db, new Web(), ai, nothing, clock)
   const calendar = { setCalendar: (id: string, x: object) => calStore.setCalendar(id, x) } as unknown as SettingsParts['calendar'], today = () => ({}) as ReturnType<Parts['today']>
-  const agent = new Agent(db, { store, crm, mailStore, calStore, content, today }, clock), day = new Day(db, store, calStore, learning, clock)
+  const agent = new Agent(db, { store, crm, mailStore, calStore, content, today }, clock), habits = new Habits(db, { store, crm, mailStore, calStore }, clock), day = new Day(db, store, calStore, learning, clock)
   const voice = new Voice(dir, { get: (k) => mailStore.setting(k), set: (k, v) => mailStore.setSetting(k, v) }, () => ({ post: nothing, on: nothing, kill: nothing }), nothing)
-  const parts = { agent, store, crm, mailStore, calStore, calendar, learning, content, ai, computer: { apps: () => [], volume: async () => ({ level: 1, muted: false }) }, mail: {}, search: () => [], today, settings: () => s } as unknown as Parts
+  const parts = { habits, agent, store, crm, mailStore, calStore, calendar, learning, content, ai, computer: { apps: () => [], volume: async () => ({ level: 1, muted: false }) }, mail: {}, search: () => [], today, settings: () => s } as unknown as Parts
   a = new Assistant(db, parts, nothing, clock, async () => {})
   const rules = new Automations(db, { store, crm, mailStore, calStore, content, assistant: a, aiReady: async () => false, notify: nothing } as any, nothing, clock)
-  p = { store, crm, mailStore, calStore, calendar, news, content, learning, day, agent, rules, routines: () => a.routines(), removeRoutine: (x) => a.removeRoutine(x), saveRoutine: (r) => a.saveRoutine(r), places: () => a.places(), savePlace: (x) => a.savePlace(x), removePlace: (x) => a.removePlace(x),
-    host: { voice: () => voice.prefs(), setVoice: (x: Partial<VoicePrefs>) => voice.setPrefs(x), knowsMe: () => false, earReady: () => true, speech: () => voice.list().map((m) => [m.id, m.name]), atLogin: () => login, setAtLogin: (on) => { login = on }, hidden: () => JSON.parse(mailStore.setting('hidden', '[]')) as Page[], setHidden: (x) => mailStore.setSetting('hidden', JSON.stringify(x)), models: async () => ['qwen3.5:4b', 'qwen3.5:0.8b'], start: (t) => { started.push(t) }, refresh: nothing } }
+  p = { habits, store, crm, mailStore, calStore, calendar, news, content, learning, money: new Money(db, { get: (k) => mailStore.setting(k), set: (k, v) => mailStore.setSetting(k, v) }, clock), day, agent, rules, routines: () => a.routines(), removeRoutine: (x) => a.removeRoutine(x), saveRoutine: (r) => a.saveRoutine(r), places: () => a.places(), savePlace: (x) => a.savePlace(x), removePlace: (x) => a.removePlace(x),
+    host: { cloud: { state: () => ({ on: farAi.on, uses: farAi.uses }) as any, set: async (x) => { Object.assign(farAi, x) } }, phone: { page: () => onPhone.page, setPage: async (on) => { onPhone.page = on }, tasks: () => onPhone.tasks, setTasks: async (on) => { onPhone.tasks = on } }, voice: () => voice.prefs(), setVoice: (x: Partial<VoicePrefs>) => voice.setPrefs(x), knowsMe: () => false, earReady: () => true, speech: () => voice.list().map((m) => [m.id, m.name]), setMailPrefs: (x) => { if (x.days) mailStore.setDays(x.days); if (x.tasks !== undefined) mailStore.setSetting('mail_tasks', x.tasks ? 'on' : 'off') }, power: () => mailStore.setting('power', 'auto'), setPower: (x) => mailStore.setSetting('power', x), atLogin: () => login, setAtLogin: (on) => { login = on }, hidden: () => JSON.parse(mailStore.setting('hidden', '[]')) as Page[], setHidden: (x) => mailStore.setSetting('hidden', JSON.stringify(x)), models: async () => ['qwen3.5:4b', 'qwen3.5:0.8b'], start: (t) => { started.push(t) }, refresh: nothing } }
   s = new Settings(db, p, clock)
   crm.createPipeline('students')
 })
@@ -58,10 +62,10 @@ const fill = () => {
 
 describe('every setting by voice', () => {
   /** What is not a setting: the records themselves, reading, and work that a screen does for itself. */
-  const DATA = `today listTasks getTask tasksForNote createTask updateTask setTaskDone deleteTask restoreTask listNotes getNote createNote updateNote deleteNote restoreNote listAreas search listPipelines listCards getCard createCard moveCard undoMove setValue deleteCard restoreCard addCheck setCheck deleteCheck addLog deleteLog tasksForCard
-    listPeople matchPeople savePerson deletePerson restorePerson contact calendarSetup listEvents getMeeting eventsForPerson saveEvent deleteEvent restoreEvent respondEvent saveMeetingNotes suggestSteps freeTimes conflicts getHours mailAccounts mailCounts listMail getThread openThread archiveThread unarchiveThread setHandled setMailLabel summarise aiDraft saveDraft newDraft deleteDraft pickFiles sendMail saveFile mailLabels mailTemplates aiStatus
-    newsSetup listNews readNews saveNews hideNews summariseNews learning getTopic addResource setResource deleteResource saveRecall deleteRecall recallQueue gradeRecall suggestRecall startStudy cancelStudy logStudy deleteStudy getDay saveDay getDayTimes contentSetup listContent getContent saveContent deleteContent restoreContent savePost deletePost publishPost listPosts postResults contentFiles addContentLink addContentFiles showContentFile deleteContentFile listSnippets saveSnippet deleteSnippet brainstorm writeContent listVideos addVideo
-    setup localAi automations previewRule undoActivity assistant askAssistant stopAssistant answerAct clearAssistant agent planDay takeSuggestion hushSuggestion saveMemory deleteMemory saveGoal finishGoal deleteGoal removeBlock voiceSetup readyToListen hear hearStart earPiece earDone woke isMe quietNow saySentence openTalk closeTalk openRef info`.split(/\s+/)
+  const DATA = `papers askPapers projects getProject saveProject deleteProject restoreProject savePart deletePart addProjectLog deleteProjectLog projectReport recording startRecording stopRecording recordPiece recordHears makeSubtitles phone pairPhone stopPairing forgetPhone getBriefing hands endHands handsAllowed attachments attachFiles openAttachment showAttachment removeAttachment today companion unwatchPage speaking listTasks getTask tasksForNote createTask updateTask setTaskDone deleteTask restoreTask listNotes getNote createNote updateNote deleteNote restoreNote listAreas search listPipelines listCards getCard createCard moveCard undoMove setValue deleteCard restoreCard addCheck setCheck deleteCheck addLog deleteLog tasksForCard
+    listPeople matchPeople savePerson deletePerson restorePerson contact calendarSetup listEvents getMeeting mailPrefs eventsForPerson saveEvent deleteEvent restoreEvent respondEvent saveMeetingNotes suggestSteps freeTimes conflicts getHours mailAccounts mailCounts listMail getThread openThread archiveThread unarchiveThread setHandled setMailLabel summarise aiDraft saveDraft newDraft deleteDraft pickFiles sendMail saveFile mailLabels mailTemplates aiStatus cloud
+    newsSetup listNews readNews saveNews hideNews summariseNews money saveMoney deleteMoney restoreMoney moneyExport learning getTopic addResource setResource deleteResource saveRecall deleteRecall recallQueue gradeRecall suggestRecall works saveWork deleteWork restoreWork planWork addWorkSteps recallFrom notesFrom startStudy cancelStudy logStudy deleteStudy getDay saveDay getDayTimes contentSetup listContent getContent saveContent deleteContent restoreContent savePost deletePost publishPost listPosts postResults contentFiles addContentLink addContentFiles showContentFile deleteContentFile listSnippets saveSnippet deleteSnippet brainstorm writeContent listVideos addVideo
+    setup localAi automations previewRule undoActivity assistant askAssistant stopAssistant answerAct clearAssistant learned saveSkill deleteSkill setLesson deleteLesson readDocument agent planDay takeSuggestion hushSuggestion usedSuggestion habits setHabit answerCheck saveMemory deleteMemory saveGoal finishGoal deleteGoal removeBlock voiceSetup readyToListen hear hearSoFar hearStart earPiece earDone woke isMe quietNow saySentence openTalk closeTalk talkSize openRef info`.split(/\s+/)
   it('knows every function of the app: a setting, a list, for the hands, or not a setting', () => {
     fill()
     const said = new Set([...s.all().map((x) => x.api), ...Settings.LISTS, ...Settings.HANDS.flatMap((h) => h.api)])
@@ -70,12 +74,12 @@ describe('every setting by voice', () => {
     expect(DATA.filter((m) => said.has(m))).toEqual([])
   })
   it('covers every voice preference', () => {
-    const before = p.host.voice(), names = ['listen for your name', 'your name', 'only react to my voice', 'listen only when plugged in', 'wait when i pause', 'stay quiet during videos and calls', 'read answers aloud', 'speaking speed', 'voice', 'listen again after an answer', 'keep speech ready', 'talk shortcut', 'languages i speak', 'speech recognition', 'pause listening']
+    const before = p.host.voice(), names = ['listen for your name', 'your name', 'only react to my voice', 'listen only when plugged in', 'wait when i pause', 'stay quiet during videos and calls', 'read answers aloud', 'speaking speed', 'voice', 'listen again after an answer', 'keep speech ready', 'talk shortcut', 'languages i speak', 'speech recognition', 'pause listening', 'talk window', 'talk window place']
     expect(names.every((n) => s.find(n).name === n)).toBe(true); expect(names).toHaveLength(Object.keys(before).length)
   })
   it('changes and takes back each of them', async () => {
     fill()
-    const tries = ['off', 'on', 'paused', '45 minutes', '7', 'long', 'fastest', 'Michael', 'Alt Space', 'Bangla', 'Quick', 'Nova', '11 to 4', '9:45', 'red', 'Students', 'always', 'number', 'https://example.com/x', '880', 'qwen3.5:0.8b', 'Some words']
+    const tries = ['butler', 'off', 'on', 'paused', '45 minutes', '7', 'long', 'fastest', 'Michael', 'Alt Space', 'Bangla', 'Quick', 'Euro', 'Yen', 'Nova', '11 to 4', '9:45', 'red', 'Students', 'always', 'number', 'https://example.com/x', '880', 'qwen3.5:0.8b', 'normal', 'left', 'Some words']
     const missed: string[] = []
     for (const x of s.all().filter((y) => y.now() !== '' && y.name !== 'youtube channel')) {
       const was = value(x.name)
@@ -91,7 +95,7 @@ describe('every setting by voice', () => {
       }
       if (!ok) missed.push(x.name)
     }
-    expect(missed).toEqual(['Published counts as finished']); expect(s.all().length).toBeGreaterThan(80)
+    expect(missed).toEqual(['my city', 'Published counts as finished']); expect(s.all().length).toBeGreaterThan(80)
   })
   it('says what is possible when it does not understand the value', async () => {
     await expect(s.change('speaking speed', 'purple')).rejects.toThrow(/Slower, Normal, Faster and Fastest/); await expect(s.change('meeting reminder', '900 minutes')).rejects.toThrow(/0 to 120/)
@@ -182,7 +186,7 @@ describe('changing the app by talking', () => {
     expect(await ask('10 to 6')).toMatch(/Monday to Friday, 10:00 am to 6:00 pm\. At what time should I remind you/i)
     expect(await ask('banana')).toMatch(/At what time\? .* remind you to plan your day\?$/)
     expect(await ask('8')).toMatch(/8:00 am\. And at what time/i); expect(await ask('at 7')).toMatch(/7:00 pm/i)
-    expect(await ask('English and Bangla')).toMatch(/What do you want to call me/); expect(await ask('I want to call you Nova')).toMatch(/Say "Hey Nova".*country code/); expect(await ask('skip')).toMatch(/^OK\. That was everything/)
+    expect(await ask('English and Bangla')).toMatch(/What do you want to call me/); expect(await ask('I want to call you Nova')).toMatch(/My name is Nova.*country code/); expect(await ask('skip')).toMatch(/^OK\. That was everything/)
     expect(p.host.voice()).toMatchObject({ languages: ['en', 'bn'], wakeName: 'Nova' }); expect(p.day.times()).toEqual({ morning: '08:00', evening: '19:00' }); expect(p.mailStore.setting('guide', '')).toBe('')
     await ask('Set me up'); expect(await ask('Remind me to buy milk tomorrow')).toMatch(/Added the task/); expect(p.mailStore.setting('guide', '')).toBe('')
     await ask('Set me up'); expect(await ask('stop')).toMatch(/^OK/)

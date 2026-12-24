@@ -1,13 +1,16 @@
+import type { CloudState } from '@shared/cloud'
 import type { Db } from '../db/open'
-import { LANGUAGES, SHORTCUTS, distance, readWhen, type Go, type Routine, type VoicePrefs } from '@shared/assistant'
+import { CORNERS, LANGUAGES, LOOKS, SHORTCUTS, distance, readWhen, type Go, type Routine, type VoicePrefs } from '@shared/assistant'
 import { ACTIONS, ANYONE, TRIGGERS, canDo, describe, hasDays, type Do, type RuleInput } from '@shared/automations'
 import { KINDS, readHours, readTime, sayHours } from '@shared/config'
 import { FIELD_TYPES, TEMPLATES, type Field, type Pipeline, type Stage } from '@shared/crm'
 import { timeLabel } from '@shared/dates'
 import type { TopicStatus } from '@shared/learning'
 import { PAGES, type Page } from '@shared/setup'
+import { HUMOUR, STYLES } from '@shared/companion'
 import { SPEEDS, VOICES } from '@shared/speaking'
 import { PATIENCE } from '@shared/wake'
+import { town } from '@shared/everyday'
 import type { Agent } from './agent'
 import type { Automations } from './automations'
 import type { CalendarService } from './calendar'
@@ -16,6 +19,12 @@ import { changes, picture, revert, type Change } from './config-undo'
 import type { Content } from './content'
 import type { Crm } from './crm'
 import type { Day } from './day'
+import { LIVELY } from '@shared/habits'
+import type { Habits } from './habits'
+import { CURRENCIES } from '@shared/money'
+import { MAIL_DAYS } from '@shared/mail'
+import { POWERS } from '@shared/power'
+import type { Money } from './money'
 import type { Learning } from './learning'
 import type { MailStore } from './mail-store'
 import type { News } from './news'
@@ -25,8 +34,10 @@ import type { Store } from './store'
 export interface Host {
   voice(): VoicePrefs; setVoice(p: Partial<VoicePrefs>): void; knowsMe(): boolean; earReady(): boolean
   speech(): [id: string, name: string][]
-  atLogin(): boolean | null; setAtLogin(on: boolean): void; hidden(): Page[]; setHidden(p: Page[]): void
+  atLogin(): boolean | null; setAtLogin(on: boolean): void; power(): string; setPower(p: string): void; setMailPrefs(p: { days?: number; tasks?: boolean }): void; hidden(): Page[]; setHidden(p: Page[]): void
+  phone?: { page(): boolean; setPage(on: boolean): Promise<void>; tasks(): boolean; setTasks(on: boolean): Promise<void> }
   models(): Promise<string[]>
+  cloud?: { state(): CloudState; set(x: { on?: boolean; uses?: CloudState['uses'] }): Promise<void> }
   /** Things to start, such as a download. */
   start(what: Task): void | Promise<void>
   /** After an undo has changed stored settings directly. */
@@ -34,7 +45,7 @@ export interface Host {
 }
 export type Task = 'ear' | 'natural' | 'speech' | 'ollama' | 'ai' | 'mail' | 'calendar' | 'news' | 'channel' | 'notification'
 export interface SettingsParts {
-  store: Store; crm: Crm; mailStore: MailStore; calStore: CalendarStore; calendar: CalendarService; news: News; content: Content; learning: Learning; day: Day; agent: Agent; rules: Automations; host: Host
+  store: Store; crm: Crm; mailStore: MailStore; calStore: CalendarStore; calendar: CalendarService; news: News; content: Content; learning: Learning; money: Money; day: Day; agent: Agent; habits?: Habits; rules: Automations; host: Host
   routines(): Routine[]; removeRoutine(id: string): void; saveRoutine(r: Omit<Routine, 'id'> & { id?: string }): string
   places(): { id: string; name: string; url: string; isFile: boolean }[]; removePlace(id: string): void; savePlace(p: { id?: string; name: string; url?: string }): void
 }
@@ -60,8 +71,8 @@ interface Setting {
   tables?: string[]
 }
 
-const PAGE_NAMES: Record<Page, string> = { assistant: 'Assistant', tasks: 'Tasks', notes: 'Notes', people: 'People', mail: 'Email', calendar: 'Calendar', content: 'Content', news: 'News', learning: 'Learning', automations: 'Automations' }
-const PAGE_ALSO: Partial<Record<Page, string[]>> = { mail: ['mail', 'inbox'], people: ['contacts', 'pipelines'], learning: ['study', 'courses'], automations: ['rules'], content: ['video', 'videos'], assistant: ['chat'] }
+const PAGE_NAMES: Record<Page, string> = { assistant: 'Assistant', tasks: 'Tasks', notes: 'Notes', people: 'People', mail: 'Email', calendar: 'Calendar', content: 'Content', news: 'News', learning: 'Learning', projects: 'Projects', money: 'Money', automations: 'Automations' }
+const PAGE_ALSO: Partial<Record<Page, string[]>> = { mail: ['mail', 'inbox'], people: ['contacts', 'pipelines'], learning: ['study', 'courses'], projects: ['project'], money: ['finance', 'finances', 'expenses', 'finance tracker'], automations: ['rules'], content: ['video', 'videos'], assistant: ['chat'] }
 const COLORS: Record<string, string> = { blue: '#3b82f6', green: '#22a06b', red: '#e5484d', orange: '#f08c2e', yellow: '#e2b203', purple: '#8b5cf6', pink: '#e45c9c', grey: '#7d8590', gray: '#7d8590', teal: '#14a3a8', brown: '#a0694b', black: '#33383f' }
 const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty']
 const TENS: Record<string, number> = { thirty: 30, forty: 40, fifty: 50, sixty: 60, ninety: 90 }
@@ -136,9 +147,21 @@ export class Settings {
           const same = until.toDateString() === this.now().toDateString(), to = `${same ? '' : `${until.toLocaleDateString('en-GB', { weekday: 'long' })} at `}${timeLabel(clock(until))}`
           return { to, set: () => voice({ pausedUntil: until.toISOString() }) }
         }, say: (to) => (to === 'off' ? ['Listen again', `Listening for "Hey ${v().wakeName}" again`] : [`Pause listening until ${to}`, `I stop listening until ${to}`]) },
-      this.words('your name', 'Voice', 'setVoice', () => v().wakeName, (s) => voice({ wakeName: s }), { also: ['wake name', 'assistant name', 'name of the assistant', 'name you listen to'], can: 'one or two words in English letters', say: (to) => [`Change my name to ${to.replaceAll('"', '')}`, `Say "Hey ${to.replaceAll('"', '')}" from now on`] }),
+      this.words('your name', 'Voice', 'setVoice', () => v().wakeName, (s) => voice({ wakeName: s, ...(h.earReady() && { wake: true, pausedUntil: '' }) }), { also: ['wake name', 'assistant name', 'name of the assistant', 'name you listen to'], can: 'one or two words in English letters', say: (to) => [`Change my name to ${to.replaceAll('"', '')}`, h.earReady() ? `My name is ${to.replaceAll('"', '')} now. Just say ${to.replaceAll('"', '')} and what you need` : `Say "Hey ${to.replaceAll('"', '')}" from now on`] }),
+      this.flip('online look-up', 'Voice', 'saveCompanion', () => !!p.mailStore.setting('online', ''), (on) => p.mailStore.setSetting('online', on ? 'yes' : ''), { also: ['weather', 'weather and exchange rates', 'look things up online'], careful: (to) => to === 'on' }),
+      this.pick('character', 'Voice', 'saveCompanion', () => STYLES.map((s): [string, string] => [s[0], s[1]]), () => p.mailStore.setting('style', 'plain'), (x) => p.mailStore.setSetting('style', x), { also: ['personality', 'your character', 'way you talk', 'style'], words: [[/butler|formal|polite/i, 'butler'], [/friend|cheer|buddy|casual|relaxed/i, 'buddy'], [/short|dry|brief/i, 'dry'], [/clear|normal|standard|plain/i, 'plain']] }),
+      this.pick('humour', 'Voice', 'saveCompanion', () => HUMOUR.map((s): [string, string] => [s[0], s[1]]), () => p.mailStore.setting('humour', 'none'), (x) => p.mailStore.setSetting('humour', x), { also: ['humor', 'jokes'], words: [[/\b(?:no|none|off|never)\b/i, 'none'], [/lot|more|very|full/i, 'lots'], [/some|little|bit|on\b/i, 'some']] }),
+      this.words('what you call me', 'Voice', 'saveCompanion', () => p.mailStore.setting('call_me', ''), (x) => p.mailStore.setSetting('call_me', x.replace(/[^\p{L}\p{M} .'-]/gu, '').slice(0, 30)), { also: ['my name', 'how you address me'], can: 'a name or a word such as Boss' }),
+      this.count('break after', 'Voice', 'saveCompanion', 'minutes', [30, 240], () => Number(p.mailStore.setting('break_after', '120')) || null, (n) => p.mailStore.setSetting('break_after', String(n ?? 0)), { none: 'never', also: ['suggest breaks', 'break reminder', 'breaks', 'remind me to take breaks'] }),
+      this.pick('hints', 'Voice', 'saveCompanion', () => LIVELY.map((l): [string, string] => [l[0], l[1]]), () => p.mailStore.setting('hints', 'normal'), (x) => p.mailStore.setSetting('hints', x), { also: ['how often you speak up', 'hints by itself', 'own suggestions', 'tips'], words: [[/\b(?:off|never|none|no)\b/i, 'off'], [/\b(?:quiet|urgent|less|fewer|rarely)\b/i, 'quiet'], [/\b(?:lively|often|more|many)\b/i, 'lively'], [/\b(?:normal|usual|now and then|on)\b/i, 'normal']] }),
+      this.flip('learn my habits', 'Voice', 'setHabitsOn', () => p.mailStore.setting('learn_habits', 'on') === 'on', (on) => p.habits?.setOn(on), { also: ['learn how i work', 'habit learning', 'learning from my work'], careful: (to) => to === 'off' }),
+      this.flip('web answers', 'Voice', 'saveCompanion', () => !!p.mailStore.setting('web_answers', ''), (on) => p.mailStore.setSetting('web_answers', on ? 'yes' : ''), { also: ['answers from the web', 'web research', 'reading web pages'], careful: (to) => to === 'on' }),
+      { name: 'my city', also: ['city for the weather', 'weather city', 'where i live'], group: 'Voice', api: 'setVoice', can: 'the name of a larger city', now: () => p.mailStore.setting('city', '') || 'from the time zone of the computer', read: (s) => { if (OFF.test(plain(s))) return { to: 'the one of the time zone', set: () => p.mailStore.setSetting('city', '') }; const t = town(s.replace(/^in /i, '')); if (!t) throw new Error(`I do not know ${s.trim()} yet. Name a larger city near it.`); return { to: t.name, set: () => p.mailStore.setSetting('city', t.name) } } },
+      this.pick('currency', 'Money', 'setCurrency', () => CURRENCIES.map((c): [string, string] => [c[0], c[1]]), () => p.money.currency(), (x) => p.money.setCurrency(x), { also: ['my currency', 'money currency', 'currency for expenses'], words: CURRENCIES.map((c): [RegExp, string] => [new RegExp(`\\b(?:${c[0]}|${c[2].replace(/s$/, '')}s?)\\b`, 'i'), c[0]]).sort((a, b) => b[0].source.length - a[0].source.length) }),
       this.flip('only react to my voice', 'Voice', 'setVoice', () => v().mine, (on) => voice({ mine: on }), { also: ['voice check', 'my voice only', 'recognise my voice'], careful: (to) => to === 'off' }),
       this.flip('listen only when plugged in', 'Voice', 'setVoice', () => v().pluggedOnly, (on) => voice({ pluggedOnly: on }), { also: ['save battery', 'only when charging'] }),
+      this.pick('talk window', 'Voice', 'setVoice', () => LOOKS, () => v().look, (x) => voice({ look: x as VoicePrefs['look'] }), { also: ['size of the talk window', 'talk window size', 'voice window', 'small window', 'talking window'], words: [[/\b(small|smaller|tiny|compact|less|minimi[sz]e)/i, 'small'], [/\b(normal|big|bigger|large|larger|wide|wider)/i, 'normal']] }),
+      this.pick('talk window place', 'Voice', 'setVoice', () => CORNERS, () => v().corner, (x) => voice({ corner: x as VoicePrefs['corner'] }), { also: ['place of the talk window', 'position of the talk window', 'corner of the talk window', 'talk window corner', 'talk window position'], words: [[/\btop|above|up\b/i, 'top'], [/\bleft\b/i, 'left'], [/\b(middle|cent(?:er|re))\b/i, 'middle'], [/\bright|bottom\b/i, 'right']] }),
       this.pick('wait when i pause', 'Voice', 'setVoice', () => PATIENCE, () => v().patience, (n) => voice({ patience: n }), { also: ['pause length', 'patience', 'waiting time'], words: [[/\b(long|longer|more|slow)/i, 2.5], [/\b(short|shorter|less|quick)/i, 1], [/normal|usual/i, 1.6]] }),
       this.flip('stay quiet during videos and calls', 'Voice', 'setVoice', () => v().quietInVideo, (on) => voice({ quietInVideo: on }), { also: ['quiet in videos', 'silent during films', 'quiet during movies'] }),
       this.flip('read answers aloud', 'Voice', 'setVoice', () => v().speak, (on) => voice({ speak: on }), { also: ['spoken answers', 'speak answers', 'speech', 'read aloud'] }),
@@ -166,6 +189,7 @@ export class Settings {
       this.act('check the youtube channel', 'Content', 'syncChannel', 'channel', 'Checking your channel', { also: ['refresh channel', 'sync channel'] }),
       this.act('test notifications', 'App', 'testNotification', 'notification', 'You should see a notification now', { also: ['test reminders'] }))
     // App
+    out.push(this.pick('power use', 'App', 'setPower', () => POWERS.map((x): [string, string] => [x[0], x[1]]), () => h.power(), (x) => h.setPower(x), { also: ['performance', 'speed of the app', 'memory use', 'battery use', 'light mode of the app', 'how much of the computer you use'], words: [[/auto|fit|normal|usual/i, 'auto'], [/light|low|less|little|small|sav/i, 'light'], [/balance|medium|middle/i, 'balanced'], [/full|high|fast|max|more/i, 'full']] }))
     if (h.atLogin() !== null) out.push(this.flip('open at login', 'App', 'setAtLogin', () => !!h.atLogin(), (on) => h.setAtLogin(on), { also: ['start at login', 'start automatically', 'open automatically', 'open when i start my computer'], outside: true }))
     for (const page of PAGES) out.push(this.flip(`${PAGE_NAMES[page].toLowerCase()} page`, 'Menu', 'setHidden', () => !h.hidden().includes(page), (on) => h.setHidden(on ? h.hidden().filter((x) => x !== page) : [...h.hidden(), page]), {
       also: [...[PAGE_NAMES[page], ...(PAGE_ALSO[page] ?? [])].map((n) => `${n} in the menu`), ...(PAGE_ALSO[page] ?? []).map((n) => `${n} page`)], say: (to) => (to === 'on' ? [`Show ${PAGE_NAMES[page]} in the menu`, `${PAGE_NAMES[page]} is in the menu again`] : [`Hide ${PAGE_NAMES[page]} from the menu`, `${PAGE_NAMES[page]} is hidden from the menu. Nothing in it is deleted`]) }))
@@ -180,6 +204,17 @@ export class Settings {
         if (!t) throw new Error('At what time? For example half past 8, or off.')
         return { to: timeLabel(t), set: put(t) }
       } })
+    out.push({
+      name: 'spoken briefing', also: ['daily briefing', 'morning briefing', 'briefing time', 'read my briefing'], group: 'Reminders', api: 'setBriefing', can: 'a time, or off', now: () => { const t = p.day.briefingAt(); return t ? timeLabel(t) : 'off' },
+      read: (s) => {
+        if (OFF.test(plain(s))) return { to: 'off', set: () => p.day.setBriefingAt(null) }
+        const t = /^on$/i.test(plain(s)) ? '08:30' : readTime(s, this.now())
+        if (!t) throw new Error('At what time? For example 8:30, or off.')
+        return { to: timeLabel(t), set: () => p.day.setBriefingAt(t) }
+      } })
+    if (h.phone) out.push(
+      this.flip('phone page', 'Phone', 'setPhonePage', () => h.phone!.page(), (on) => h.phone!.setPage(on), { also: ['page for my phone', 'phone in the same wifi'], outside: true, careful: (to) => to === 'on' }),
+      this.flip('reminders on my phone', 'Phone', 'setPhoneTasks', () => h.phone!.tasks(), (on) => h.phone!.setTasks(on), { also: ['apple reminders', 'tasks on my phone', 'phone reminders', 'iphone reminders'], outside: true, careful: (to) => to === 'on' }))
     out.push(this.flip('plan notices', 'Reminders', 'setPlanNotices', () => p.agent.tells(), (on) => p.agent.setTells(on), { also: ['tell me what is next', 'planning notifications', 'plan notifications'] }))
     // Calendar
     out.push(
@@ -205,6 +240,9 @@ export class Settings {
     for (const a of p.store.listAreas()) out.push({ name: `colour of ${a.name}`, also: [`color of ${a.name}`, `${a.name} colour`, `${a.name} color`], group: 'Areas', api: 'saveArea', can: list(Object.keys(COLORS).filter((c) => c !== 'gray')), now: () => Object.keys(COLORS).find((c) => COLORS[c] === a.color.toLowerCase()) ?? a.color, read: (s) => { const c = Object.keys(COLORS).find((x) => new RegExp(`\\b${x}\\b`, 'i').test(s)); if (!c) throw new Error(`You can choose ${list(Object.keys(COLORS).filter((x) => x !== 'gray'))}.`); return { to: c, set: () => void p.store.saveArea({ id: a.id, name: a.name, color: COLORS[c]! }) } } })
     // Email
     const accounts = p.mailStore.accounts()
+    if (accounts.length) out.push(
+      this.pick('days of email', 'Email', 'setMailPrefs', () => MAIL_DAYS.map((n): [string, string] => [String(n), `${n} days`]), () => String(p.mailStore.days()), (n) => h.setMailPrefs({ days: Number(n) }), { also: ['how much email is kept', 'email history', 'how far back email goes', 'old emails'] }),
+      this.flip('tasks from email', 'Email', 'setMailPrefs', () => p.mailStore.makesTasks(), (on) => h.setMailPrefs({ tasks: on }), { also: ['make tasks from email', 'notes from email', 'tasks and notes from email', 'email tasks'] }))
     for (const a of accounts) {
       const of = accounts.length > 1 ? ` of ${a.email}` : ''
       out.push(
@@ -228,6 +266,12 @@ export class Settings {
         if (hits.length !== 1) throw new Error(`You can choose automatic, off${all.length ? `, ${list(all)}` : ''}.`)
         return { to: hits[0]!, set: set(hits[0]!) }
       } })
+    if (h.cloud) {
+      const c = h.cloud
+      out.push(this.flip('cloud ai', 'AI', 'setCloud', () => c.state().on, (on) => c.set({ on }), { also: ['cloud', 'online ai', 'big ai', 'cloud models', 'nvidia'], outside: true, careful: (to) => to === 'on' }))
+      for (const [k, name, also] of [['questions', 'cloud ai for general questions', 'cloud questions'], ['web', 'cloud ai for web research', 'cloud research'], ['writing', 'cloud ai for videos and posts', 'cloud writing']] as const)
+        out.push(this.flip(name, 'AI', 'setCloud', () => c.state().uses[k], (on) => c.set({ uses: { ...c.state().uses, [k]: on } }), { also: [also], outside: true, careful: (to) => to === 'on' }))
+    }
     // News
     out.push(this.flip('news summaries', 'News', 'setNewsPrefs', () => p.news.prefs().summaries, (on) => p.news.setPrefs({ ...p.news.prefs(), summaries: on }), { also: ['summaries of news', 'short news'] }))
     for (const s of p.news.sources()) out.push(this.flip(`news from ${s.name}`, 'News', 'setNewsSource', () => p.news.sources().find((x) => x.id === s.id)!.enabled, (on) => p.news.setSource(s.id, { enabled: on }), { also: [`${s.name} news`, `${s.name} source`], tables: ['news_sources'] }))
@@ -255,6 +299,7 @@ export class Settings {
     { words: /^(?:erase|delete|remove|wipe) (?:everything|all(?: of)?(?: my| the)? data|my data|all)$/i, page: 'settings', say: 'Erasing everything needs your own hands. It is at the bottom of Settings.', api: ['deleteAll'] },
     { words: /^(?:restore|back ?up|export|make a back ?up|create a back ?up)\b/i, page: 'settings', say: 'A backup needs a password and a place to save it, so that is done by hand in Settings.', api: ['backup', 'restore', 'exportJson'] },
     { words: /^(?:connect|disconnect|set up|sign in to|log in to)\b.*\b(?:gmail|google|e-?mail|calendar)\b|^(?:add|remove|delete) (?:my |a |an |another |the |new )*(?:gmail|google|e-?mail)(?: calendar)?(?: account| address)$/i, page: 'setup', say: 'Signing in to an account needs your own hands. The steps are on this page.', api: ['connectMail', 'removeMailAccount', 'chooseGoogleClient', 'connectGoogle', 'cancelGoogle', 'disconnectGoogle'] },
+    { words: /^(?:connect|disconnect|add|remove|delete|set up|change)\b.*\b(?:cloud|nvidia|groq|cerebras|open ?router|api key)\b/i, page: 'settings', say: 'A key is private, so you paste or remove it by hand. It is under Cloud AI in Settings.', api: ['connectCloud', 'forgetCloud', 'clearCloudSent'] },
     { words: /^(?:allow|give|grant|fix)\b.*\b(?:permissions?|microphone|notifications?)\b/i, page: 'setup', say: 'Your computer asks you for permissions itself, so you have to allow them by hand. This page shows what is missing.', api: ['allowMic', 'openNotificationSettings'] },
     { words: /^(?:teach|learn|train|forget|delete|remove)\b.*\bmy voice(?: profile| print)?$/i, page: 'assistant', say: 'Open Voice on this page. There you read five sentences, or delete your voice profile.', api: ['teachVoice', 'saveVoice', 'forgetVoice'] },
     { words: /^(?:add|choose) (?:a |an |some |my |new )*(?:files?|folders?)\b/i, page: 'assistant', say: 'Files and folders are chosen by hand, under Names on this page.', api: ['addPlaceFiles'] },

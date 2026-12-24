@@ -1,4 +1,4 @@
-import { Columns3, Download, List, Plus, SlidersHorizontal, Upload } from 'lucide-react'
+import { Columns3, Download, FileCheck, List, Plus, SlidersHorizontal, Upload } from 'lucide-react'
 import { useState } from 'react'
 import type { Card, CsvFile, Pipeline } from '@shared/crm'
 import { dayLabel, daysBetween, toDay } from '@shared/dates'
@@ -46,6 +46,7 @@ export function Board({ pipeline, noNext }: { pipeline: Pipeline; noNext: boolea
         <div className="tools">
           <button className="icon" title="Import from a spreadsheet" aria-label="Import from a spreadsheet" onClick={() => ui.run(async () => setCsv(await api.csvOpen()))}><Upload size={16} /></button>
           <button className="icon" title="Export to a spreadsheet" aria-label="Export to a spreadsheet" onClick={() => ui.run(async () => { if (await api.csvExport(pipeline.id)) ui.toast({ text: 'Spreadsheet saved' }) })}><Download size={16} /></button>
+          {pipeline.checklist.length > 0 && <button className="btn small" onClick={() => ui.openPapers(pipeline.id)}><FileCheck size={14} />Missing papers</button>}
           <button className="btn small" onClick={() => ui.openSetup(pipeline.id)}><SlidersHorizontal size={14} />Customize</button>
           <button className="btn small primary" onClick={() => setAdding(true)}><Plus size={15} />New {pipeline.itemName}</button>
         </div>

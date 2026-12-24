@@ -1,3 +1,4 @@
+import { complete } from '@shared/assistant'
 import { finished, phrases, spokenIn } from '@shared/speaking'
 import { api } from './lib'
 
@@ -6,7 +7,7 @@ const join = (parts: Int16Array[]) => { const out = new Int16Array(parts.length 
 
 /** An open microphone. It remembers the last two and a half seconds, so that a first word is never lost. */
 type Hearer = (piece: Int16Array, loud: number) => void
-interface Open { recent(): Int16Array[]; hear(fn: Hearer): void; leave(fn: Hearer): void; close(): void }
+interface Open { recent(): Int16Array[]; /** Where the sound is now, and everything after such a place, at most ten seconds. */ mark(): number; after(at: number): Int16Array[]; hear(fn: Hearer): void; leave(fn: Hearer): void; close(): void }
 async function open(lost: () => void = () => {}): Promise<Open> {
   const sound = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
   let stream = await navigator.mediaDevices.getUserMedia({ audio: sound })
@@ -18,31 +19,54 @@ async function open(lost: () => void = () => {}): Promise<Open> {
   const c = new AudioContext({ sampleRate: RATE })
   let tap: AudioWorkletNode
   try { await c.audioWorklet.addModule('./tap.js'); tap = new AudioWorkletNode(c, 'tap', { numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' }) } catch (e) { for (const t of stream.getTracks()) t.stop(); void c.close(); throw e }
-  let last: Int16Array[] = [], to: Hearer | null = null
+  let last: Int16Array[] = [], to: Hearer | null = null, count = 0
   tap.port.onmessage = ({ data: from }: MessageEvent<Float32Array>) => {
     const piece = Int16Array.from(from, (v) => Math.max(-1, Math.min(1, v)) * 32767)
-    last.push(piece); if (last.length > 40) last.shift()
+    last.push(piece); count++; if (last.length > 160) last.shift()
     to?.(piece, Math.sqrt(from.reduce((n, x) => n + x * x, 0) / from.length))
   }
   for (const t of stream.getTracks()) t.onended = lost
   c.createMediaStreamSource(stream).connect(tap); tap.connect(c.destination)
-  return { recent: () => [...last], hear: (fn) => { to = fn }, leave: (fn) => { if (to === fn) to = null }, close: () => { tap.port.onmessage = null; to = null; last = []; for (const t of stream.getTracks()) { t.onended = null; t.stop() } void c.close() } }
+  return { recent: () => last.slice(-40), mark: () => count, after: (at) => (count > at ? last.slice(-Math.min(last.length, count - at)) : []), hear: (fn) => { to = fn }, leave: (fn) => { if (to === fn) to = null }, close: () => { tap.port.onmessage = null; to = null; last = []; for (const t of stream.getTracks()) { t.onended = null; t.stop() } void c.close() } }
 }
 
 /** Waits for the name to be said, as long as it is open. */
 export interface Ear { mic: Open | null; hold(on: boolean): void; close(): void }
-export function startEar(o: { woke(recent: Int16Array[]): void; fail(e: unknown): void }): Ear {
-  let over = false, held = false, again: ReturnType<typeof setTimeout> | undefined, late = 0, pair: Int16Array[] = [], bad = 0
+/** busy: it is speaking or working. Then the words that make it stop count too, and so does the user talking over it. */
+export function startEar(o: { /** bare: the name without "Hey". */ woke(recent: Int16Array[], bare: boolean): void; fail(e: unknown): void; busy?(): boolean; stop?(word: string): void; over?(recent: Int16Array[]): void }): Ear {
+  let over = false, held = false, talked = 0, asked = 0, again: ReturnType<typeof setTimeout> | undefined, late = 0, pair: Int16Array[] = [], bad = 0, floor = 1, awake = 0
   const ear: Ear = { mic: null, hold: (on) => { held = on; pair = []; if (!on) ear.mic?.hear(take) }, close: () => { over = true; clearTimeout(again); navigator.mediaDevices.removeEventListener('devicechange', soon); ear.mic?.close(); ear.mic = null; void api.earDone('ear').catch(() => {}) } }
-  const take = (piece: Int16Array) => {
+  // In a quiet room nothing is worked out at all. It starts when a sound rises above the usual noise, with the moment before it.
+  const quiet = (loud: number) => {
+    floor = loud < floor ? floor * 0.7 + loud * 0.3 : floor * 1.0005
+    const sound = loud > Math.max(floor * 1.4, 0.0003), was = awake
+    awake = sound ? 26 : Math.max(0, awake - 1)
+    if (sound && !was) pair = ear.mic?.recent().slice(-11, -1) ?? []
+    return !awake
+  }
+  const take = (piece: Int16Array, loud: number) => {
+    if (quiet(loud) && !o.busy?.()) { pair = []; return }
+    while (pair.length > 1) send(pair.splice(0, 2))
     pair.push(piece)
     if (pair.length < 2) return
-    const two = join(pair)
-    pair = []
+    send(pair); pair = []
+  }
+  const send = (l: Int16Array[]) => {
+    const two = join(l)
     // A busy computer may skip a moment, but never falls further and further behind.
     if (late > 12) return
     late++
-    api.earPiece('ear', two, true).then((r) => { late--; bad = 0; if (r.woke && !held && !over && ear.mic) o.woke(ear.mic.recent()) }, () => { late--; if (++bad === 20) soon() })
+    const busy = !!o.busy?.()
+    api.earPiece('ear', two, busy ? 'stop' : true).then((r) => {
+      late--; bad = 0
+      if (held || over || !ear.mic) return
+      if (r.woke || (r.bare && !busy)) return o.woke(ear.mic.recent(), !r.woke)
+      if (!busy) { talked = 0; return }
+      if (r.stop) return o.stop?.(r.stop)
+      // Somebody talks over the answer for about a second.
+      talked = r.speech ? talked + 1 : Math.max(0, talked - 2)
+      if (talked >= 8 && performance.now() - asked > 1200) { asked = performance.now(); o.over?.(ear.mic.recent()) }
+    }, () => { late--; if (++bad === 20) soon() })
   }
   const start = async () => {
     try {
@@ -61,26 +85,28 @@ export function startEar(o: { woke(recent: Int16Array[]): void; fail(e: unknown)
 
 export type Ending = 'finished' | 'pause' | 'nothing' | 'long' | 'button'
 /** One spoken request. done gives the words, '' when they could not be made out, and null when nothing was said. */
-export interface Listening { stop(): void; cancel(): void; done: Promise<string | null>; /** Why it stopped. */ why: Ending; /** Someone else spoke. */ other: boolean; sound(): ArrayBuffer }
+export interface Listening { stop(): void; cancel(): void; done: Promise<string | null>; /** Why it stopped. */ why: Ending; /** Someone else spoke. */ other: boolean; /** Where in the sound it stopped. */ mark: number; sound(): ArrayBuffer }
 /** Listens and writes down at the same time: the words are worked out at the first short pause, so there is little left to wait for. Nothing is kept.
  *  woken: the name was just said, so what was heard before this moment belongs to the request. */
-export async function listen(o: { level(v: number): void; writing(): void; began?(): void; patience?: number; pause?: number; on?: Open | null; woken?: Int16Array[]; check?: boolean; /** Called when the name is said while listening. */ named?: () => void; as?: 'talk' | 'try' }): Promise<Listening> {
+export async function listen(o: { level(v: number): void; writing(): void; /** The words so far. */ words?(text: string): void; began?(): void; patience?: number; pause?: number; on?: Open | null; woken?: Int16Array[]; /** Only the name was heard, so it may not have been meant. */ bare?: boolean; /** Goes on at this place, so that nothing between two sentences is lost. */ from?: number; /** Short commands say less about a voice. */ short?: boolean; /** The name was said and nothing else yet. */ alone?(): void; check?: boolean; /** Nobody asked for this to be heard, so a voice has to be certain. */ sure?: boolean; /** Called when the name is said while listening. */ named?: () => void; as?: 'talk' | 'try' }): Promise<Listening> {
   const own = !o.on, mic = o.on ?? await open(), as = own ? o.as ?? 'talk' : 'ear', parts: Int16Array[] = [...(o.woken ?? [])], wait = o.pause ?? 1
   o.began?.()
   // Time is counted in sound, not by the clock, so a busy computer never cuts a sentence short.
-  let now = 0, spoke = 0, quiet = 0, floor = 0.02, over = false, asked = false, enough = 150, guess: { at: number; text: string | null; words: Promise<string> } | null = null, finish = (_: string | null) => {}, fail = (_: unknown) => {}
+  let now = 0, spoke = 0, quiet = 0, floor = 0.02, over = false, asked = false, enough = 150, guess: { at: number; text: string | null; /** Not meant for the app. */ no?: boolean; words: Promise<string | null>; mine?: Promise<boolean> } | null = null, live = false, shown = 0, finish = (_: string | null) => {}, fail = (_: unknown) => {}
   let line: Promise<unknown> = Promise.resolve()
   const done = new Promise<string | null>((ok, no) => { finish = ok; fail = no })
-  const close = () => { if (over) return false; over = true; if (own) { mic.close(); void api.earDone(as).catch(() => {}) } else mic.leave(hear); return true }
-  const write = () => api.hear(join(parts), !!o.woken)
-  const r: Listening = { stop: () => void end('button'), cancel: () => { if (close()) finish(null) }, done, why: 'nothing', other: false, sound: () => join(parts) }
+  const close = () => { if (over) return false; over = true; r.mark = mic.mark(); if (own) { mic.close(); void api.earDone(as).catch(() => {}) } else mic.leave(hear); return true }
+  const as2 = o.bare ? 'name' as const : !!o.woken
+  let cued = false
+  const write = () => api.hear(join(parts), as2)
+  const r: Listening = { stop: () => void end('button'), cancel: () => { if (close()) finish(null) }, done, why: 'nothing', other: false, mark: 0, sound: () => join(parts) }
   const end = async (why: Ending) => {
     if (!close()) return
     r.why = why
     o.writing()
     try {
       if (spoke < enough && !(guess?.text)) return finish(null)
-      const mine = o.check ? api.isMe(join(parts)) : Promise.resolve(true)
+      const mine = !o.check ? Promise.resolve(true) : (guess && guess.at >= quiet && guess.mine) || api.isMe(join(parts), o.sure, o.short)
       // Nothing was said since the last time it was written down, so that can be used.
       const text = await (guess && guess.at >= quiet ? guess.words : write())
       r.other = !(await mine)
@@ -98,16 +124,25 @@ export async function listen(o: { level(v: number): void; writing(): void; began
       on = loud > Math.max(0.01, floor * 3)
     } else enough = 100
     if (on) { spoke += MS; quiet = now } else if (spoke < enough && parts.length > 12 && !o.woken) parts.shift()
-    if (!asked && spoke > 1100) { asked = true; void api.hearStart(join(parts)).catch(() => {}) }
+    if (!asked && spoke > 1100) { asked = true; void api.hearStart(join(parts.slice(o.woken?.length ?? 0))).catch(() => {}) }
     const pause = now - quiet, begun = spoke >= enough
-    if ((begun || o.woken) && pause > 450 && (!guess || guess.at < quiet)) {
-      const g = guess = { at: now, text: null as string | null, words: write() }
-      g.words.then((t) => { g.text = t }, (e) => { if (guess === g && close()) fail(e) })
+    if ((begun || o.woken) && pause > 220 && (!guess || guess.at < quiet)) {
+      const g: NonNullable<typeof guess> = guess = { at: now, text: null, words: write() }
+      // Whose voice it is, is checked in the meantime too.
+      if (o.check) { g.mine = api.isMe(join(parts), o.sure, o.short); g.mine.catch(() => {}) }
+      g.words.then((t) => { g.text = t; if (guess !== g || over) return; if (t === '' && !cued) { cued = true; o.alone?.() } g.no = t === null; if (t) o.words?.(t) }, (e) => { if (guess === g && close()) fail(e) })
+    }
+    // Shown while the user speaks. One at a time, so that a slow computer never falls behind.
+    if (o.words && on && begun && !live && now - shown > 500) {
+      live = true; shown = now
+      api.hearSoFar(join(parts), as2).then((t) => { if (!over && t) o.words?.(t) }, () => {}).finally(() => { live = false })
     }
     const known = guess && guess.at >= quiet ? guess.text : null
+    // Somebody only spoke about a person with that name. A short pause is not enough to be certain.
+    if (o.bare && guess?.no && guess.at >= quiet && pause > 900) return void end('nothing')
     // Only the name was said so far: the request is still to come.
     if (o.woken && known === '' && now < (o.patience ?? 9000)) return
-    if (known && pause > (finished(known) ? 600 + 150 * wait : 1500 + 700 * wait)) void end(finished(known) ? 'finished' : 'pause')
+    if (known && pause > (finished(known) ? complete(known) ? 350 + 100 * wait : 600 + 150 * wait : 1500 + 700 * wait)) void end(finished(known) ? 'finished' : 'pause')
     else if (begun && pause > 2200 + 700 * wait) void end('pause')
     else if (!begun && !known && now > (o.patience ?? 9000)) void end('nothing')
     else if (now > 110_000) void end('long')
@@ -117,12 +152,17 @@ export async function listen(o: { level(v: number): void; writing(): void; began
     const asking = api.earPiece(as, join([piece]), !!o.named).then((x) => { if (x.woke) o.named?.(); return x.speech }, () => null)
     line = line.then(async () => judge(piece, loud, await asking))
   }
+  for (const p of o.from !== undefined && !own ? mic.after(o.from) : []) hear(p, Math.sqrt(p.reduce((n, x) => n + (x / 32767) ** 2, 0) / p.length))
   mic.hear(hear)
   return r
 }
 
 const speaking = new Set<SpeechSynthesisUtterance>() // keeps it from being cleaned up while it is heard
-let current = 0, ctx: AudioContext | null = null, hush = () => {}
+let current = 0, ctx: AudioContext | null = null, hush = () => {}, saying = '', sentence = ''
+/** The last sentence that was begun. */
+export const lastSaid = () => sentence
+/** What is being read aloud right now, with the sentence before it. */
+export const spokenNow = () => saying
 /** Stops at once, also what was still being prepared. */
 export function stopSpeaking() { current++; hush(); speechSynthesis.cancel() }
 export interface Speech { say(part: string): void; end(): void; done: Promise<void> }
@@ -140,6 +180,7 @@ export function startSpeaking(): Speech {
       const sound = await sounds[at]
       if (mine !== current) return
       get(at + 1)
+      saying = `${parts[at - 1] ?? ''} ${parts[at]!}`; sentence = parts[at]!
       await (sound ? play(sound) : system(parts[at]!))
       if (mine !== current) return
     }
@@ -176,6 +217,25 @@ async function system(text: string) {
   speaking.delete(u); hush = () => {}
 }
 
+/** Rings until it is stopped, for half a minute at most. */
+export function ring(): () => void {
+  let left = 12, over = false
+  const once = async () => {
+    if (over || !left--) return
+    ctx ??= new AudioContext()
+    const c = ctx
+    await c.resume()
+    if (over) return
+    for (const [i, f] of [880, 1175, 880, 1175].entries()) {
+      const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.16
+      o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.14, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.24)
+      o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.26)
+    }
+  }
+  void once()
+  const t = setInterval(() => void once(), 2500)
+  return () => { over = true; clearInterval(t) }
+}
 /** Two soft notes, so that it is clear without looking that the name was heard. */
 export async function chime() {
   ctx ??= new AudioContext()

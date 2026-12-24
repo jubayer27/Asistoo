@@ -125,10 +125,10 @@ export function findFeeds(html: string, base: string): string[] {
   return all('link', parseDocument(html).children, true).filter((l) => /\balternate\b/i.test(l.attribs.rel ?? '') && /application\/(rss|atom)\+xml/i.test(l.attribs.type ?? '')).map((l) => link(l.attribs.href, base)).filter(Boolean)
 }
 /** The main text of an article, without menus and adverts. */
-export function readArticle(html: string): string {
+export function readArticle(html: string, tables = false): string {
   const doc = parseDocument(html)
   for (const e of findAll((x) => DROP.has(x.name), doc.children)) removeElement(e)
-  const parts = (within: Node[]) => findAll((x) => /^(p|li|h2|h3|blockquote|pre)$/.test(x.name), within).map((x) => textContent(x).replace(/\s+/g, ' ').trim()).filter((t) => t.length > 30)
+  const parts = (within: Node[]) => findAll((x) => (tables ? /^(p|li|h2|h3|blockquote|pre|tr)$/ : /^(p|li|h2|h3|blockquote|pre)$/).test(x.name), within).map((x) => (x.name === 'tr' ? x.children.map((c) => textContent(c).replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ') : textContent(x).replace(/\s+/g, ' ').trim())).filter((t) => t.length > (tables ? 12 : 30))
   const options = [...all('article', doc.children, true), ...all('main', doc.children, true)].map((e) => parts(e.children).join('\n'))
   const best = options.sort((a, b) => b.length - a.length)[0] ?? ''
   return best.length > 400 ? best : parts(doc.children).join('\n')

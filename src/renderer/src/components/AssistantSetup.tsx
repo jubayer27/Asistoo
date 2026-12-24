@@ -1,10 +1,13 @@
 import { ArrowDown, ArrowUp, Download, Pencil, Play, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { LANGUAGES, SHORTCUTS, STEPS, type AssistantHome, type Routine, type Step, type VoicePrefs, type VoiceSetup } from '@shared/assistant'
+import { LIVELY } from '@shared/habits'
+import { HUMOUR, STYLES } from '@shared/companion'
 import { SPEEDS, VOICES } from '@shared/speaking'
 import { api, mac, useLive, useUi } from '../lib'
 import { speak, stopSpeaking } from '../mic'
 import { Modal, SaveField } from './form'
+import { Controls } from './Controls'
 import { Hearing } from './Listening'
 
 const READY: { name: string; steps: Step[] }[] = [
@@ -84,7 +87,9 @@ export function Voice() {
         <label>Second<select value={second ?? ''} onChange={(e) => save({ languages: e.target.value ? [first!, e.target.value] : [first!] })}><option value="">None</option>{LANGUAGES.filter(([k]) => k !== first).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label></div>
     </section>
     <Hearing v={v} save={save} />
+    <Controls />
     <Speaking v={v} save={save} />
+    <Nature />
     <section><h2>Talking</h2><p>The shortcut opens the small talk window from any app. Press it, speak and pause, or hold it while you speak.</p>
       <div className="inline"><label>Shortcut<select value={v.shortcut} onChange={(e) => save({ shortcut: e.target.value })}>{SHORTCUTS.map(([k, m, o]) => <option key={k} value={k}>{mac ? m : o}</option>)}</select></label><button className="btn" onClick={() => ui.run(() => api.openTalk())}>Try it</button></div>
       <label className="tick" style={{ marginTop: 14 }}><input type="checkbox" className="box" checked={v.follow} onChange={(e) => save({ follow: e.target.checked })} />Keep listening after an answer, like a conversation</label>
@@ -107,5 +112,23 @@ function Speaking({ v, save }: { v: VoiceSetup; save: (p: Partial<VoicePrefs>) =
     <div className="inline" style={{ marginTop: 14 }}>{n.ready && <><label>Voice<select value={v.voice} onChange={(e) => save({ voice: e.target.value })}>{VOICES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}<option value="system">Voice of this computer</option></select></label>
       {v.voice !== 'system' && <label>Speed<select value={v.speed} onChange={(e) => save({ speed: Number(e.target.value) })}>{SPEEDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}</>}
       <button className="btn" onClick={() => void listen()}>{talking ? 'Stop' : 'Listen'}</button>{n.ready && <button className="icon" aria-label="Delete the natural voice" title="Delete from this computer" onClick={() => ui.run(() => api.deleteNatural())}><Trash2 size={15} /></button>}</div>
+  </section>
+}
+
+/** Its character, and what it may look up on the internet. */
+export function Nature() {
+  const ui = useUi(), c = useLive(() => api.companion(), []), [name, setName] = useState<string | null>(null)
+  if (!c) return null
+  const save = (p: Parameters<typeof api.saveCompanion>[0]) => ui.run(() => api.saveCompanion(p))
+  return <section><h2>Character and help</h2><p>How Asistoo talks with you. You can also say it, for example "be more formal" or "call me Boss".</p>
+    <div className="inline" style={{ alignItems: 'start' }}><label>Style<select value={c.style} onChange={(e) => save({ style: e.target.value })}>{STYLES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+      <label>Humour<select value={c.humour} onChange={(e) => save({ humour: e.target.value })}>{HUMOUR.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+      <label>What it calls you<input value={name ?? c.name} maxLength={30} placeholder="Nothing" onChange={(e) => setName(e.target.value)} onBlur={() => { if (name !== null && name.trim() !== c.name) void save({ name }); setName(null) }} /></label>
+      <label>Says something by itself<select value={c.hints} onChange={(e) => save({ hints: e.target.value })}>{LIVELY.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+      <label>Suggest a break<select value={c.breakAfter} onChange={(e) => save({ breakAfter: Number(e.target.value) })}>{[...new Set([0, 60, 90, 120, 180, c.breakAfter])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n ? `After ${n} minutes without a pause` : 'Never'}</option>)}</select></label></div>
+    <p className="soft" style={{ marginTop: 10 }}>It never speaks up at night, in a meeting, during a film or call, or in your focus time. Say “focus time for an hour” when you want quiet.</p>
+    <label className="tick" style={{ marginTop: 12, alignItems: 'start' }}><input type="checkbox" className="box" checked={c.web} onChange={(e) => save({ web: e.target.checked })} />Find answers on the web. The words it searches for go to DuckDuckGo or Wikipedia, and the pages it reads see your internet address.</label>
+    <label className="tick" style={{ marginTop: 12, alignItems: 'start' }}><input type="checkbox" className="box" checked={c.online} onChange={(e) => save({ online: e.target.checked })} />Look up the weather and exchange rates. Only the rough place of a city and the currency are sent.</label>
+    {c.watches.length > 0 && <><h3 style={{ marginTop: 20 }}>Pages it looks at once a day</h3><div className="rows">{c.watches.map((w) => <div className="routine" key={w.id}><div><b>{w.title}</b><small>{w.url}</small></div><button className="btn small" onClick={() => ui.run(() => api.unwatchPage(w.id))}>Stop</button></div>)}</div></>}
   </section>
 }

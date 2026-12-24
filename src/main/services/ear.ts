@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { VoicePrefs } from '@shared/assistant'
-import { afterName, likeness, makePrint, wakeWords, type VoicePrint } from '@shared/wake'
+import { afterName, bareWords, calledBy, likeness, makePrint, STOP_WORDS, wakeWords, type VoicePrint } from '@shared/wake'
 import { Pack, type PackFile } from './download'
 import { Line, type Worker } from './line'
 import { pronouncer, sound } from './pronounce'
@@ -19,7 +19,7 @@ export const EAR_FILES: PackFile[] = [
 ]
 const stream = z.enum(['ear', 'talk', 'try'])
 const sounds = (max: number) => z.instanceof(ArrayBuffer).refine((b) => b.byteLength >= 1024 && b.byteLength <= 16_000 * 2 * max && b.byteLength % 2 === 0, 'That recording cannot be used')
-type Answer = { speech?: boolean; woke?: boolean; print?: number[] }
+type Answer = { speech?: boolean; woke?: boolean; bare?: boolean; stop?: string; print?: number[] }
 
 /** Hears when someone speaks, when the name is said, and whether it is the user. Nothing is stored except what makes the user's voice different from others. */
 export class Ear {
@@ -40,23 +40,26 @@ export class Ear {
 
   /** How a name sounds. The dictionary of the natural voice knows common names, and others are sounded out. */
   private keywords(name: string): string {
-    let dict = ''
-    try { dict = readFileSync(join(this.natural, 'lexicon-us-en.txt'), 'utf8') } catch { /* it comes with the natural voice, which is optional */ }
-    const key = `${name} ${dict.length}`
+    // This is asked many times a second, and the dictionary is big. It is only read again when it or the name is another one.
+    const file = join(this.natural, 'lexicon-us-en.txt'), key = `${name} ${statSync(file, { throwIfNoEntry: false })?.size ?? 0}`
     if (this.words.key !== key) {
+      let dict = ''
+      try { dict = readFileSync(file, 'utf8') } catch { /* it comes with the natural voice, which is optional */ }
       const say = dict || /^asistoo$/i.test(name) ? pronouncer(dict, "ˈˌɑæəʌɐᵊɔWIɛɜAɪᵻiOYʊuʤʧʃʒθðŋɡɹjɾTbdfhklmnpstvwz") : (n: string) => n.split(' ').map((w) => sound(w) ?? '').join('')
       this.words = { key, text: wakeWords(name, say(name)) }
     }
     return this.words.text
   }
+  private both = { from: '', text: '' }
+  private named() { const hey = this.keywords(this.prefs().wakeName); if (this.both.from !== hey) this.both = { from: hey, text: hey + bareWords(hey) }; return this.both.text }
   /** Checks a new name before it is used. */
   canBeCalled(name: string) { this.keywords(name) }
 
-  /** One short piece of sound. speech is null when the models are not there, and the window then goes by loudness. */
-  async piece(id: unknown, pcm: unknown, wake: unknown): Promise<{ speech: boolean | null; woke: boolean }> {
-    if (!this.ready()) return { speech: null, woke: false }
-    const r = await this.line.send({ dir: this.dir, do: 'piece', stream: stream.parse(id), pcm: sounds(2).parse(pcm), words: wake === true ? this.keywords(this.prefs().wakeName) : undefined })
-    return { speech: !!r.speech, woke: !!r.woke }
+  /** One short piece of sound. wake: 'stop' also listens for the words that make it stop. speech is null when the models are not there, and the window then goes by loudness. */
+  async piece(id: unknown, pcm: unknown, wake: unknown): Promise<{ speech: boolean | null; woke: boolean; bare: boolean; stop: string }> {
+    if (!this.ready()) return { speech: null, woke: false, bare: false, stop: '' }
+    const r = await this.line.send({ dir: this.dir, do: 'piece', stream: stream.parse(id), pcm: sounds(2).parse(pcm), words: wake === true ? this.named() : wake === 'stop' ? this.keywords(this.prefs().wakeName) + STOP_WORDS : undefined })
+    return { speech: !!r.speech, woke: !!r.woke, bare: !!r.bare, stop: r.stop ?? '' }
   }
   async forgetSound(id: unknown) { if (this.ready()) await this.line.send({ dir: this.dir, do: 'forget', stream: stream.parse(id) }) }
 
@@ -64,12 +67,12 @@ export class Ear {
   private me(): VoicePrint | null { const v = this.db.get('voice_me'); return v ? (JSON.parse(v) as VoicePrint) : null }
   knowsMe() { return !!this.me() }
   private async print(pcm: ArrayBuffer) { return (await this.line.send({ dir: this.dir, do: 'print', pcm })).print! }
-  /** short: for the name alone, which says less about a voice than a sentence. */
-  async isMe(raw: unknown, short = false): Promise<boolean> {
+  /** short: for the name alone, which says less about a voice than a sentence. sure: nobody asked for this to be heard, so too little sound counts as somebody else. */
+  async isMe(raw: unknown, short = false, sure = false): Promise<boolean> {
     const me = this.me()
     if (!me || !this.prefs().mine || !this.ready()) return true
     const pcm = sounds(125).parse(raw)
-    if (pcm.byteLength < 16_000) return true // under half a second, such as "yes"
+    if (pcm.byteLength < 16_000) return !sure // under half a second, such as "yes"
     return likeness(await this.print(pcm), me.print) >= me.limit - (short ? 0.08 : 0)
   }
   /** One sentence of the voice setup. The first one starts it again. */
@@ -83,5 +86,7 @@ export class Ear {
   }
   saveMe() { this.db.set('voice_me', JSON.stringify(makePrint(this.taught))); this.taught = [] }
   forgetMe() { this.db.set('voice_me', ''); this.taught = [] }
+  /** After the name alone. Null: it was not meant for this app. */
+  called(text: string) { return calledBy(text, this.prefs().wakeName) }
   clean(text: string) { return afterName(text, this.prefs().wakeName) }
 }

@@ -2,6 +2,7 @@ import { Clapperboard, Pin, PinOff, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { dayLabel, toDay } from '@shared/dates'
 import type { Note } from '@shared/types'
+import { Attached } from '../components/Attached'
 import { QuickAdd } from '../components/QuickAdd'
 import { TaskRow } from '../components/TaskRow'
 import { api, useLive, useUi } from '../lib'
@@ -84,6 +85,7 @@ function Editor({ note, select }: { note: Note; select: (id: string | null) => v
       <input className="editor-title" autoFocus={!note.title && !note.body} maxLength={500} placeholder="Title" aria-label="Title" value={title} onChange={(e) => edit(() => setTitle(e.target.value))} />
       <textarea className="editor-body" placeholder="Start writing" aria-label="Note text" value={body} onChange={(e) => edit(() => setBody(e.target.value))} />
       <div className="note-tasks">
+        <Attached kind="note" id={note.id} />
         {tasks?.map((t) => <TaskRow key={t.id} task={t} />)}
         <QuickAdd extra={{ noteId: note.id, areaId: note.areaId }} placeholder="Add a task from this note" />
       </div>

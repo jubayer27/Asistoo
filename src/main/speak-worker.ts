@@ -1,6 +1,8 @@
 // The natural voice runs in its own process, so that a problem in it can never stop the app.
 import { readFileSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
+import { threads } from '@shared/power'
 import { OfflineTts } from 'sherpa-onnx-node'
 import { pronouncer } from './services/pronounce'
 
@@ -13,7 +15,7 @@ port.on('message', ({ data: job }: { data: Job }) => {
   line = line.then(async () => {
     try {
       const at = (f: string) => join(job.dir, f), lexicon = at(`lexicon-${job.british ? 'gb' : 'us'}-en.txt`)
-      voice ??= OfflineTts.createAsync({ model: { kokoro: { model: at('model.onnx'), voices: at('voices.bin'), tokens: at('tokens.txt'), lexicon }, numThreads: 6, provider: 'cpu' }, maxNumSentences: 1 })
+      voice ??= OfflineTts.createAsync({ model: { kokoro: { model: at('model.onnx'), voices: at('voices.bin'), tokens: at('tokens.txt'), lexicon }, numThreads: threads(availableParallelism()), provider: 'cpu' }, maxNumSentences: 1 })
       const v = await voice
       if (!say.has(lexicon)) say.set(lexicon, pronouncer(readFileSync(lexicon, 'utf8'), readFileSync(at('tokens.txt'), 'utf8').split('\n').map((l) => l[0] ?? '').join('')))
       const sounds = job.text ? say.get(lexicon)!(job.text) : ''

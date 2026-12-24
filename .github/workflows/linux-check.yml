@@ -1,0 +1,35 @@
+# Temporary: finds out why the window does not open on Linux.
+name: Linux check
+on: { push: { branches: [linux-check] } }
+permissions: { contents: read }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: as before, store: gnome-libsecret, start: "echo -n test | gnome-keyring-daemon --unlock --components=secrets" }
+          - { name: started and unlocked, store: gnome-libsecret, start: "eval $(echo -n test | gnome-keyring-daemon --daemonize --login) && gnome-keyring-daemon --start --components=secrets" }
+          - { name: no password store, store: basic, start: "true" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci && npm run build
+      - run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update -q >/dev/null && sudo apt-get install -yq xvfb gnome-keyring dbus-x11 libsecret-tools >/dev/null 2>&1
+      - name: Talk
+        run: |
+          cat > /tmp/t.sh <<'X'
+          ${{ matrix.start }}
+          echo -n hello | timeout 10 secret-tool store --label=t a b; echo "store $?"; timeout 5 secret-tool lookup a b; echo " lookup $?"
+          timeout 120 node scripts/smoke-agent.mjs --password-store=${{ matrix.store }} > /tmp/out.txt 2>&1; c=$?
+          cat /tmp/out.txt; ps aux | grep -i 'keyring\|prompt' | head
+          exit $c
+          X
+          set -o pipefail
+          xvfb-run -a dbus-run-session -- bash /tmp/t.sh 2>&1 | tee /tmp/all.txt || { echo "::error::$(tail -c 3000 /tmp/all.txt | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"; exit 1; }

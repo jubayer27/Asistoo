@@ -8,9 +8,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: plain, flags: "" }
-          - { name: logging, flags: "--enable-logging=stderr --v=0" }
-          - { name: without sandbox, flags: "--no-sandbox --enable-logging=stderr" }
+          - { name: tool, flags: '' }
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -28,9 +26,19 @@ jobs:
           echo -n test | gnome-keyring-daemon --unlock --components=secrets
           export ASISTOO_UNSEEN=1 ASISTOO_COMPUTER=stand-in ASISTOO_OLLAMA_URL=http://127.0.0.1:9 ASISTOO_ERRORS=/tmp/errors.txt
           export ASISTOO_DATA_DIR=$(mktemp -d)
-          node -e "require('electron')" ; node node_modules/electron/install.js; ls node_modules/electron/dist | head -3
-          timeout -s KILL 25 node_modules/electron/dist/electron . --password-store=gnome-libsecret --mute-audio ${{ matrix.flags }} > /tmp/out.txt 2>&1; echo "== exit $?"
-          grep -v 'dbus/\|vaapi' /tmp/out.txt | cut -c1-400 | tail -25; echo "== errors"; cat /tmp/errors.txt; echo "== data"; ls -R $ASISTOO_DATA_DIR | head -20
+          node node_modules/electron/install.js
+          cat > try.mjs <<'Y'
+          import { _electron } from 'playwright-core'
+          import { mkdtempSync } from 'node:fs'
+          const [name, sandbox, ...args] = process.argv.slice(2)
+          const app = await _electron.launch({ chromiumSandbox: sandbox === 'yes', args: ['.', '--password-store=gnome-libsecret', '--mute-audio', ...args], env: { ...process.env, ASISTOO_DATA_DIR: mkdtempSync('/tmp/a-') } })
+          app.process().on('exit', (c, s) => console.log('EXIT', c, s))
+          try { const p = await app.firstWindow({ timeout: 15000 }); await p.waitForFunction(() => window.asistoo, null, { timeout: 8000 }); console.log('RESULT', name, 'works') } catch (e) { console.log('RESULT', name, String(e).slice(0, 200)) }
+          process.exit(0)
+          Y
+          go() { echo "=== $1"; DEBUG=pw:browser timeout -s KILL 40 node try.mjs "$@" 2>&1 | grep -v 'dbus/\|vaapi' | cut -c1-260 | tail -14; }
+          go bare no; go sandbox yes; go mockkeychain no --use-mock-keychain; go fakemedia no --use-fake-device-for-media-stream; TZ=Etc/GMT-7 go zone no; go nogpu no --disable-gpu
+          cat /tmp/errors.txt
           exit 1
           X
           set -o pipefail

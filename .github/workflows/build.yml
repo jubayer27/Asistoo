@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           MSYS2_ARG_CONV_EXCL='*' ./dist/Asistoo-*.exe /S
-          for i in $(seq 1 60); do f=$(ls "$LOCALAPPDATA/Programs/"*/Asistoo.exe "/c/Program Files/Asistoo/Asistoo.exe" 2>/dev/null | head -1); [ -n "$f" ] && break; sleep 1; done
+          for i in $(seq 1 60); do f=$(ls "$LOCALAPPDATA/Programs/"*/Asistoo.exe "/c/Program Files/Asistoo/Asistoo.exe" 2>/dev/null | head -1 || true); if [ -n "$f" ]; then break; fi; sleep 1; done; echo "Installed: $f"
           sleep 5; node scripts/starts.mjs "$f"
       - name: Install and start the finished Linux app
         if: runner.os == 'Linux'

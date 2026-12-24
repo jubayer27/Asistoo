@@ -20,8 +20,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm test
@@ -40,6 +40,18 @@ jobs:
       - name: Open the packaged app
         if: runner.os == 'macOS'
         run: node scripts/smoke-dist.mjs
+      - name: Install and start the finished Windows app
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          MSYS2_ARG_CONV_EXCL='*' ./dist/Asistoo-*.exe /S
+          for i in $(seq 1 60); do f=$(ls "$LOCALAPPDATA/Programs/"*/Asistoo.exe "/c/Program Files/Asistoo/Asistoo.exe" 2>/dev/null | head -1); [ -n "$f" ] && break; sleep 1; done
+          sleep 5; node scripts/starts.mjs "$f"
+      - name: Install and start the finished Linux app
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -yq ./dist/*.deb
+          xvfb-run -a dbus-run-session -- bash -c 'echo -n test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && node scripts/starts.mjs "$(command -v asistoo)" --password-store=gnome-libsecret'
       - uses: actions/upload-artifact@v4
         with: { name: 'Asistoo-${{ matrix.os }}', path: dist/*, retention-days: 7 }
   publish:
@@ -48,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with: { path: files, merge-multiple: true }
       - run: |

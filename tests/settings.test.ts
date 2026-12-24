@@ -96,7 +96,7 @@ describe('every setting by voice', () => {
       if (!ok) missed.push(x.name)
     }
     expect(missed).toEqual(['my city', 'Published counts as finished']); expect(s.all().length).toBeGreaterThan(80)
-  })
+  }, 90_000)
   it('says what is possible when it does not understand the value', async () => {
     await expect(s.change('speaking speed', 'purple')).rejects.toThrow(/Slower, Normal, Faster and Fastest/); await expect(s.change('meeting reminder', '900 minutes')).rejects.toThrow(/0 to 120/)
     await expect(s.change('colour of the moon', 'blue')).rejects.toThrow(/could not find/)

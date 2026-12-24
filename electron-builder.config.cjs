@@ -41,5 +41,5 @@ module.exports = {
   },
   win: { target: ['nsis'], artifactName: 'Asistoo-${version}-windows-${arch}.${ext}' },
   nsis: { oneClick: false, allowToChangeInstallationDirectory: true, deleteAppDataOnUninstall: false },
-  linux: { target: ['AppImage', 'deb'], category: 'Office', artifactName: 'Asistoo-${version}-linux-${arch}.${ext}' }
+  linux: { target: ['AppImage', 'deb'], category: 'Office', maintainer: 'jubayer27 <jubayer27@users.noreply.github.com>', artifactName: 'Asistoo-${version}-linux-${arch}.${ext}' }
 }

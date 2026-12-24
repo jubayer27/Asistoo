@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const cli = createRequire(import.meta.url).resolve('electron-builder/cli.js'), work = mkdtempSync(join(tmpdir(), 'asistoo-dist-'))
-const r = spawnSync(process.execPath, [cli, '--config', 'electron-builder.config.cjs', `-c.directories.output=${work}`, ...process.argv.slice(2)], { stdio: 'inherit' })
+const r = spawnSync(process.execPath, [cli, '--config', 'electron-builder.config.cjs', '--publish', 'never', `-c.directories.output=${work}`, ...process.argv.slice(2)], { stdio: 'inherit' })
 if (r.status === 0) {
   mkdirSync('dist', { recursive: true })
   for (const f of readdirSync(work)) if (/\.(dmg|zip|exe|AppImage|deb)$/.test(f)) { 

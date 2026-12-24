@@ -29,7 +29,9 @@ export async function getFile(f: Remote, signal: AbortSignal, progress: (bytes: 
         if (!out.write(chunk)) await Promise.race([new Promise((ok) => out.once('drain', ok)), broken])
         progress(chunk.length)
       }
-    } finally { await Promise.race([new Promise<void>((ok) => out.end(ok)), broken]) }
+      // Windows does not let go of a file that is still open, so it has to be closed before it is renamed or removed.
+    } finally { if (!out.closed) await new Promise<void>((ok) => { out.once('close', ok); out.end() }) }
+    if (out.errored) throw out.errored
     if (got !== f.bytes || hash.digest('hex') !== f.sha) throw new Error('The downloaded file is damaged or not the expected one. Try again.')
     renameSync(part, f.to)
   } catch (e) { rmSync(part, { force: true }); throw e }

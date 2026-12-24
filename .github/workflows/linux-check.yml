@@ -8,9 +8,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: as before, store: gnome-libsecret, start: "echo -n test | gnome-keyring-daemon --unlock --components=secrets" }
-          - { name: started and unlocked, store: gnome-libsecret, start: "eval $(echo -n test | gnome-keyring-daemon --daemonize --login) && gnome-keyring-daemon --start --components=secrets" }
-          - { name: no password store, store: basic, start: "true" }
+          - { name: plain, flags: "" }
+          - { name: logging, flags: "--enable-logging=stderr --v=0" }
+          - { name: without sandbox, flags: "--no-sandbox --enable-logging=stderr" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -25,11 +25,13 @@ jobs:
       - name: Talk
         run: |
           cat > /tmp/t.sh <<'X'
-          ${{ matrix.start }}
-          echo -n hello | timeout 10 secret-tool store --label=t a b; echo "store $?"; timeout 5 secret-tool lookup a b; echo " lookup $?"
-          timeout 120 node scripts/smoke-agent.mjs --password-store=${{ matrix.store }} > /tmp/out.txt 2>&1; c=$?
-          cat /tmp/out.txt; ps aux | grep -i 'keyring\|prompt' | head
-          exit $c
+          echo -n test | gnome-keyring-daemon --unlock --components=secrets
+          export ASISTOO_UNSEEN=1 ASISTOO_COMPUTER=stand-in ASISTOO_OLLAMA_URL=http://127.0.0.1:9 ASISTOO_ERRORS=/tmp/errors.txt
+          export ASISTOO_DATA_DIR=$(mktemp -d)
+          node -e "require('electron')" ; node node_modules/electron/install.js; ls node_modules/electron/dist | head -3
+          timeout -s KILL 25 node_modules/electron/dist/electron . --password-store=gnome-libsecret --mute-audio ${{ matrix.flags }} > /tmp/out.txt 2>&1; echo "== exit $?"
+          grep -v 'dbus/\|vaapi' /tmp/out.txt | cut -c1-400 | tail -25; echo "== errors"; cat /tmp/errors.txt; echo "== data"; ls -R $ASISTOO_DATA_DIR | head -20
+          exit 1
           X
           set -o pipefail
           xvfb-run -a dbus-run-session -- bash /tmp/t.sh 2>&1 | tee /tmp/all.txt || { echo "::error::$(tail -c 3000 /tmp/all.txt | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"; exit 1; }

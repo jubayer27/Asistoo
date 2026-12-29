@@ -1,5 +1,22 @@
 # Changes
 
+## 0.19.0
+
+Your own pages, built from what you say.
+
+- **Say what you need and the page is there.** "Create a course tracking page with three folders, a calendar and my grades" builds exactly that. A page can hold folders, to-do lists, a calendar, a board, tables with totals, notes, links, a goal and things to tick off every day
+- **Everything is connected.** Something with a day appears in the page's calendar and in your tasks, and you are reminded. Search finds it
+- **Change it by talking or by hand.** "Add a folder called Biology", "add an essay on Friday to my courses page", "move the report to done", "remove the calendar". "Undo" takes it back
+- It works without the AI too, and all of it stays on your computer
+
+## 0.18.0
+
+It hears its name, understands you and sounds more like a person.
+
+- **Its name is heard the first time.** Names people choose themselves were often missed: "Beta", said alone, was caught about one time in three in the tests, and now nearly always, also softly and with other accents. The speech recognition is told the name, "Teach it my voice" also learns how you say it, and it no longer mistakes you for somebody else when you only say the name. It answers with "Yes?"
+- **It understands the way people speak.** "Uh", words said twice, "listen, can you like…", corrections such as "open WhatsApp, no wait, Telegram", words that sound alike, and more ways to say the usual things, such as "set a reminder to…" or "it is too loud"
+- **It talks like a person.** Real questions instead of "Shall I do this?", an apology with a way back when it got something wrong, its own advice instead of a web search, "do it again", and an offer to look on the web for what is not on the computer
+
 ## 0.17.1
 
 Two fixes. When one part of a request cannot be done, the other parts are no longer done twice. And a reply written by the AI no longer ends with your name twice

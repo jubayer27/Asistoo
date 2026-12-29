@@ -2,12 +2,12 @@ import { Check, Keyboard, LoaderCircle, Mic, Square, VolumeX, X } from 'lucide-r
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Answer } from './components/Answer'
 import { api, mac, useLive } from './lib'
-import { reader, spokenIn, WAIT } from '@shared/speaking'
+import { HERE, reader, spokenIn, waitFor } from '@shared/speaking'
 import { enough, ownEcho } from '@shared/wake'
 import type { Mode } from '@shared/hands'
 import { BRIEF_END } from '@shared/companion'
 import { callSound, recordMeeting } from './recording'
-import { chime, lastSaid, listen as hearOne, ring, spokenNow, startEar, startSpeaking, stopSpeaking, type Ear, type Listening } from './mic'
+import { chime, lastSaid, listen as hearOne, ring, sayHere, spokenNow, startEar, startSpeaking, stopSpeaking, type Ear, type Listening } from './mic'
 
 /** Without a word for this long, voice control ends by itself. */
 const SILENT = { stay: 4 * 60_000, dictate: 3 * 60_000 }
@@ -57,7 +57,7 @@ export function Talk() {
         setSoFar(now)
         for (const x of reading.more(now)) { voice?.say(x); aloud(!!voice) }
       }
-      const wait = voice && spokenIn(t) === 'en' && window.setTimeout(() => { if (mine === turn.current && !reading.started) { voice.say(WAIT[waits.current++ % WAIT.length]!); aloud(true) } }, 900)
+      const wait = voice && spokenIn(t) === 'en' && window.setTimeout(() => { if (mine === turn.current && !reading.started) { voice.say(waitFor(t, waits.current++)); aloud(true) } }, 900)
       const m = await api.askAssistant(t, lastSaid()).finally(() => { clearTimeout(wait || undefined); partial.current = () => {} })
       if (mine !== turn.current) return
       setReply(m.id); setSoFar(''); set('idle'); setMode(m.mode ?? ''); setNote(''); brief.current = !!m.quiet
@@ -91,7 +91,7 @@ export function Talk() {
     const free = () => { if (mine === turn.current) ear.current?.hold(false) }
     try {
       if (mode.current && more) { /* it is already listening */ } else if (!(await api.readyToListen())) { setProblem(blocked); free(); return set('idle') }
-      const r = await hearOne({ on: ear.current?.mic, woken, bare: !!bare, alone: () => { if (bare?.chime) void chime() }, check: byName.current || more, sure: more && !open.current, short: !!mode.current, from: mode.current ? from.current : undefined, pause: s.patience, began: () => { if (mine === turn.current) set('listening') }, words: (t) => { if (mine === turn.current) setWords(t) }, level: (v) => setLevels((l) => [...l.slice(1), v]), writing: () => { if (mine === turn.current) set('hearing') }, patience: more || woken ? 6000 : 9000 })
+      const r = await hearOne({ on: ear.current?.mic, woken, bare: !!bare, alone: () => { if (bare?.chime) void sayHere(HERE[waits.current++ % HERE.length]!) }, check: byName.current || more, sure: more && !open.current, short: !!mode.current, from: mode.current ? from.current : undefined, pause: s.patience, began: () => { if (mine === turn.current) set('listening') }, words: (t) => { if (mine === turn.current) setWords(t) }, level: (v) => setLevels((l) => [...l.slice(1), v]), writing: () => { if (mine === turn.current) set('hearing') }, patience: more || woken ? 6000 : 9000 })
       if (mine !== turn.current) return r.cancel()
       rec.current = r
       const heard = await r.done

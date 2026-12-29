@@ -34,8 +34,8 @@ try {
   // Several things at once, follow-up words, and a question before deleting.
   assert.equal((await ask('Remind me to call Rahim tomorrow at 4 and open the calendar')).acts.length, 2)
   assert.equal((await ask('I have to buy printer ink and pay the office rent tomorrow')).acts[0].state, 'done')
-  await ask('Remind me to water the plants tomorrow'); assert.match((await ask('move it to saturday')).text, /Moved "Water the plants"/)
-  assert.equal((await ask('delete it')).acts[0].state, 'waiting'); assert.match((await ask('yes')).text, /Deleted the task/)
+  await ask('Remind me to water the plants tomorrow'); assert.match((await ask('move it to saturday')).text, /"Water the plants"/)
+  assert.equal((await ask('delete it')).acts[0].state, 'waiting'); assert.match((await ask('yes')).text, /the task "Water the plants"/)
   await ask('What should I do now?'); await go('Assistant'); await page.getByRole('button', { name: 'Chat', exact: true }).click(); await shot('4-chat')
   // A goal with its progress.
   await run(() => window.asistoo.saveGoal({ title: 'Launch the IELTS course', deadline: '2030-01-20' })); await go('Tasks'); await page.getByText('Launch the IELTS course').waitFor(); await page.locator('.goals').scrollIntoViewIfNeeded(); await shot('5-goals')

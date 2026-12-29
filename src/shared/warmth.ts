@@ -4,6 +4,27 @@ export const turn = (l: string[], n: number) => l[n % l.length]!
 const low = (s: string) => (/^(?:[A-Z][a-z]+ (?:the|a|an|my|to|for|up|with|it|about|some|new|out|and|in|on)\b)/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s)
 /** The AI writes down "The user's fee". Said to the user, that is "your fee". */
 const you = (s: string) => s.replace(/\b[Tt]he user's\b/g, 'your').replace(/\b[Tt]he user (is|was|has)\b/g, (_, v: string) => `you ${({ is: 'are', was: 'were', has: 'have' } as Record<string, string>)[v]}`).replace(/\b[Tt]he user\b/g, 'you')
+const SHORT: [RegExp, string][] = [
+  [/\b(I) will\b/g, "$1'll"], [/\b(could|did|does|do|was|were|is|are|has|have|had|would|should) not\b/gi, "$1n't"], [/\b(C|c)an ?not\b/g, "$1an't"], [/\b(W|w)ill not\b/g, "$1on't"],
+  [/\b(I) am(?= \w)/g, "$1'm"], [/\b(You|you|We|we|They|they) are(?= \w)/g, "$1're"], [/\b(It|it|That|that|There|there|What|what) is(?= \w)/g, "$1's"], [/\b(You|you|We|we) will(?= \w)/g, "$1'll"]
+]
+const ACTS = 'Add|Move|Delete|Remove|Send|Change|Put|Set|Look up|Open|Quit|Write|Mark|Create|Make|Rename|Save|Plan|Remind|Book|Cancel|Invite|Turn|Read|Search|Tick|Close|Empty|Copy|Attach|Log|Forget|Draft|Run|Start|Stop|Show|Replace|Convert|Download|Update|Reply|Clean|Pause|Tell|Shut|Restart|Lock|Hide|Listen|Use|Prepare|Record|Type|Press|Click|Ask|Give|Take'
+const RISKY = /^(?:Delete|Remove|Quit|Empty|Shut|Restart|Send|Clean|Replace|Forget)\b/
+const outsideQuotes = (t: string, f: (s: string) => string) => t.split(/("[^"]*"|“[^”]*”)/).map((x, i) => (i % 2 ? x : f(x))).join('')
+/** The app's own sentences, the way a person would say them. Names and titles in quotes stay exactly as they are. */
+export function human(text: string): string {
+  if (!/[a-z]{2}/i.test(text) || /[\u0980-\u09FF]/.test(text)) return text
+  const n = [...text.slice(0, 40)].reduce((a, c) => a + c.charCodeAt(0), 0)
+  let t = text.replace(/\bShall I do this\? ([^]+)$/, (all, rest: string) => {
+    const l = outsideQuotes(rest, (x) => x.replace(/\. (?=[A-Z])/g, '.\u0001')).split('\u0001').map((x) => x.trim()).filter(Boolean), act = new RegExp(`^(?:${ACTS})\\b`)
+    if (!l.length || !act.test(l[0]!)) return all
+    if (l.filter((x) => act.test(x)).length > 1) return `${turn(["Here's what I'd do:", 'This is what I have in mind:'], n)} ${l.map((x) => x.replace(/[.]?$/, '.')).join(' ')} Is that okay?`
+    const ask = `${l[0]!.charAt(0).toLowerCase()}${l[0]!.slice(1).replace(/[.]$/, '')}?`
+    return [`${RISKY.test(l[0]!) ? 'Just to be sure, shall I' : turn(['Shall I', 'Do you want me to'], n)} ${ask}`, ...l.slice(1).map((x) => x.replace(/([^.!?])$/, '$1.'))].join(' ')
+  })
+  t = t.replace(/^I could not find /, turn(["Hmm, I couldn't find ", "I looked, but I couldn't find ", "Sorry, I couldn't find "], n)).replace(/^I did not understand /, "Sorry, I didn't get ").replace(/^I could not /, "Sorry, I couldn't ")
+  return outsideQuotes(t, (s) => SHORT.reduce((x, [r, to]) => x.replace(r, to), s))
+}
 const PLAIN_ACK = ['Got it.', 'Sure thing.', 'Okay!', 'All right.', 'No problem.']
 /** "Opened Calendar" becomes something a person would say. Null when the words are better left alone. */
 export function natural(tool: string, text: string, n: number): string | null {
@@ -15,6 +36,8 @@ export function natural(tool: string, text: string, n: number): string | null {
   if ((m = t.match(/^Marked "(.+)" as done$/))) return turn([`Nice work! "${m[1]}" is done.`, `Yes! "${m[1]}" is off your list.`, `Well done. "${m[1]}" is finished.`, `That's "${m[1]}" done. Good job!`], n)
   if (/^Started a .*timer/.test(t)) return `${t}. ${turn(["I'll call you when it's over.", 'Good luck, you can do it!', "Off you go. I'll keep the time."], n)}`
   if ((m = t.match(/^Added to the calendar: (.+)$/))) return turn([`It's in your calendar: ${m[1]}.`, `Lovely, that's planned: ${m[1]}.`], n)
+  if (tool === 'move_task' && (m = t.match(/^Moved (".+") to (.+)$/))) return turn([`Okay, ${m[1]} is on ${m[2]!.replace(/^(today|tomorrow)$/i, 'the list for $1')} now.`, `No problem, I moved ${m[1]} to ${m[2]}.`, `Done, ${m[1]} is down for ${m[2]} now.`], n).replace(/on the list for/, 'on the list for')
+  if ((m = t.match(/^Deleted (.+)$/))) return turn([`Okay, ${m[1]} is gone.`, `Done, I deleted ${m[1]}. Say "undo" if you want it back.`], n).replace(/ Say "undo" if you want it back\./, tool === 'delete_task' ? ' Say "undo" if you want it back.' : '')
   if ((m = t.match(/^Saved the note (.+)$/))) return turn([`Noted: ${m[1]}.`, `Got it, I saved the note ${m[1]}.`], n)
   if ((m = t.match(/^I will remember: (.+)$/))) return turn([`Okay, I'll remember that: ${you(m[1]!)}.`, `Got it, I'll keep that in mind: ${you(m[1]!)}.`], n)
   if ((m = t.match(/^Added (.+?) to (.+)$/)) && tool === 'add_person') return `${turn(['Great, somebody new!', 'Wonderful!', 'Nice!'], n)} ${t}.`
@@ -28,9 +51,10 @@ export function natural(tool: string, text: string, n: number): string | null {
   return /^(?:Added|Moved|Removed|Set an|Set the|Paused|Continued|Planned|Deleted|Wrote|Made|Drafted|Changed|Ticked|Stopped|Forgotten)\b/.test(t) ? `${turn(PLAIN_ACK, n)} ${t}.` : null
 }
 
-export type Mood = 'fine' | 'crisis' | 'motivate' | 'tired' | 'stress' | 'sad' | 'happy' | 'night' | 'praise' | 'love' | 'sorry' | 'self' | 'name' | 'bored' | 'nervous' | 'angry'
+export type Mood = 'upset' | 'fine' | 'crisis' | 'motivate' | 'tired' | 'stress' | 'sad' | 'happy' | 'night' | 'praise' | 'love' | 'sorry' | 'self' | 'name' | 'bored' | 'nervous' | 'angry'
 const START = "(?:(?:hey|oh|ah|well|honestly|man|okay|ok|so|maya|asistoo)[, ]+)*", IM = "(?:i(?:'m| am| feel| am feeling|'m feeling)) (?:(?:so|very|really|a bit|a little|just|pretty|quite|too|totally|completely|feeling|super) )*"
 const MOODS: [Mood, RegExp][] = [
+  ['upset', new RegExp(`^(?:no[,. ]+)?${START}(?:(?:why )?(?:(?:do|can|did|are) you (?:not|never)|don'?t you|can'?t you|you (?:don'?t|do not|never|can'?t|cannot|didn'?t|did not|aren'?t|are not|'re not)|you'?re not) (?:ever |even |really |just )?(?:understand(?:ing)?|listen(?:ing)?(?: to me)?|hear(?:ing)?(?: me)?|get(?:ting)? (?:it|me)|help(?:ing)?)(?: me)?(?: at all| properly)?|(?:that'?s|that is|that was|this is|it'?s) (?:not what i (?:want(?:ed)?|said|meant|asked(?: for)?)|(?:so |very |really )?(?:wrong|annoying|frustrating|useless))|you(?:'re| are) (?:so |very |really |just )*(?:stupid|useless|dumb|annoying|terrible|bad|slow|an idiot)|(?:this|it|that) (?:does not|doesn'?t|did not|didn'?t|is not|isn'?t) work(?:ing)?(?: at all| again)?|you (?:did|got|do|are doing) (?:it|that|this|everything) (?:all )?wrong|i (?:already )?(?:said|told you) (?:that|it|this)(?: (?:already|twice|before|three times))?)(?: again)?$`, 'i')],
   ['crisis', /\b(?:kill(?:ing)? myself|end(?:ing)? my life|want to die|suicid|don'?t want to live|hurt(?:ing)? myself|self.?harm|no reason to live)/i],
   ['motivate', new RegExp(`^${START}(?:(?:please |can you |could you )?(?:motivate|encourage|inspire|cheer) me(?: up)?|(?:give|tell) me (?:some |a )?(?:motivation|motivational|encouragement|something (?:nice|motivational|encouraging|inspiring)).*|i need (?:some |a )?(?:motivation|encouragement|pep talk).*|i (?:have|feel) no (?:motivation|energy).*|i (?:want to|'m going to|am going to) give up.*|i (?:can'?t|cannot) do (?:this|it)(?: anymore)?)$`, 'i')],
   ['tired', new RegExp(`^${START}${IM}(?:tired|exhausted|sleepy|worn out|burn(?:ed|t) out)\\b.{0,40}$`, 'i')],
@@ -55,6 +79,12 @@ export function mood(raw: string): Mood | null {
   // Somebody who says what it is about wants an answer to that.
   return m && ['tired', 'stress', 'nervous', 'sad', 'angry', 'happy'].includes(m) && s.split(/\s+/).length > 7 ? null : m && /^(?:tired|stress|nervous|sad|angry|happy)$/.test(m) && /\b(?:about|because|of|with|that|at|for) (?!today\b|me\b|everything\b)/i.test(s) ? null : m
 }
+/** Wants an opinion or an idea, not a fact and not something to be done. */
+export function advice(raw: string): boolean {
+  const s = raw.trim().replace(/’/g, "'").replace(/[.!?]+$/, '')
+  if (/\b(?:price|cost|fee|fees|visa|deadline|law|legal|tax|requirements?|documents?|when is|weather|news|today|tomorrow|next|now|first|email|emails|task|tasks|calendar|meeting|password|setting|settings|file|files|folder|install|app|wifi|bluetooth)\b/i.test(s) && !/\badvice\b|\bi(?:'m| am) not sure (?:if|whether)\b/i.test(s)) return false
+  return /^(?:(?:hey|so|and|well|okay|ok|honestly|you know)[, ]+)*(?:(?:can|could) you |please )?(?:how (?:can|do|should|could|would) i (?:grow|get (?:more|better)|improve|become|stay|stop|start|deal|handle|convince|attract|learn|motivate|save|earn|make (?:more|better|my|new|friends|money)|be (?:more|better)|balance|find (?:more|new|time|clients|customers)|talk to|say no)\b|should i\b|what should i (?:eat|cook|wear|say|give|gift|do (?:about|if|when|with)|watch|read|learn|choose|call|name)\b|what would you (?:do|say|choose|recommend|suggest)\b|what do you (?:think|recommend|suggest)\b|(?:give|have you got|do you have) (?:me )?(?:any |some |an? )?(?:good )?(?:advice|tips?|ideas?|suggestions?)\b|any (?:advice|tips|ideas|suggestions)\b|i(?:'m| am) not sure (?:if|whether|what|how) (?:i|to|we)\b|i (?:don't|do not) know (?:if|whether) (?:i|we) should\b|i can(?:'t|not) decide\b|i need (?:some |your |an? )?(?:advice|opinion|ideas?)\b)/i.test(s)
+}
 const HARD = /\b(?:sad|worried|nervous|anxious|scared|afraid|stressed|overwhelmed|lonely|depressed|upset|hurt|angry|annoyed|frustrated|disappointed|ashamed|heartbroken|tired of|exhausted|miss (?:my|him|her|them|home)|hospital|sick|ill|surgery|cancer|accident|died|dead|passed away|funeral|broke up|divorce|failed|rejected|lost my|got fired|didn'?t get|crying|cried|hate (?:my|this|myself))\b|মন খারাপ|ক্লান্ত|দুঃখ|চিন্তা হচ্ছে|চিন্তায়|চিন্তায়|ভয় (?:লাগ|কর)|ভয় (?:লাগ|কর)|একা লাগ|অসুস্থ|হাসপাতাল|মারা গেছে|মারা গেছেন|কষ্ট|টেনশন/i
 const GLAD = /\b(?:so happy|very happy|excited|proud|thrilled|scholarship|promoted|promotion|engaged|getting married|pregnant|i (?:passed|won|got (?:in|accepted|the job))|good news|great news|finally (?:did|got|finished|made)|dream come true|went (?:really |so |very )?(?:well|great))\b|খুব খুশি|খুশি|ভালো খবর|পাস করেছি|জিতেছি/i
 /** Personal news, good or bad. It is not a task and not something to look up: the user wants to be heard. */
@@ -68,7 +98,7 @@ export function personal(raw: string): 'hard' | 'glad' | null {
 export const heard = (k: 'hard' | 'glad', name: string) => (k === 'hard' ? `I'm really sorry${name ? `, ${name}` : ''}. That sounds hard. Do you want to tell me more about it?` : `That's wonderful news${name ? `, ${name}` : ''}! I'm happy for you. How did it happen?`)
 /** Symbols that cannot be read aloud. */
 export const unpainted = (t: string) => t.replace(/\s*[\p{Extended_Pictographic}\uFE0F\u200D]+/gu, '').trim()
-export interface Facts { name: string; me: string; done: string[]; left: number; first: string; goal: { title: string; done: number; total: number } | null; late: number }
+export interface Facts { name: string; me: string; done: string[]; left: number; first: string; goal: { title: string; done: number; total: number } | null; late: number; /** What was asked just before. */ last?: string; undo?: boolean }
 /** What a friend would say, with what is really true today. offer: what could be done about it. */
 export function comfort(m: Mood, f: Facts, n: number): { text: string; offer: 'break' | 'plan' | null } {
   const you = f.name ? `, ${f.name}` : '', count = f.done.length
@@ -77,6 +107,7 @@ export function comfort(m: Mood, f: Facts, n: number): { text: string; offer: 'b
   const say = (text: string, offer: 'break' | 'plan' | null = null) => ({ text: text.replace(/\s+/g, ' ').trim(), offer })
   switch (m) {
     case 'crisis': return say(`I'm really sorry that you feel this way${you}. You don't have to go through it alone, and I'm only an app, so please talk to a person right now. Call somebody you trust, or your local emergency number if you are in danger. You can also find a helpline in your country on findahelpline.com. Is there somebody who can be with you?`)
+    case 'upset': return say(`${turn([`Sorry${you}, that's on me.`, `You're right${you}, and I'm sorry.`, `I'm sorry${you}, I know that's annoying.`], n)} ${f.last ? `I heard "${f.last}".` : ''} ${f.undo ? 'I can take that back if you say "undo". ' : ''}${turn(['Tell me again in your own words, and I will get it right.', 'What did you want me to do?', 'Say it once more, a little differently, and we try again.'], n)}`)
     case 'fine': return say(`${turn(['Glad to hear that', 'Good to hear', 'Nice'], n)}${you}! ${f.first ? `Whenever you're ready, "${f.first}" is first on the list.` : 'What are we doing first?'}`)
     case 'motivate': return say(`${turn([`You've got this${you}.`, `Come on${you}, I believe in you.`, `Every big thing is made of small steps${you}.`, `It's okay that it feels hard. You're still here, and that counts${you}.`], n)} ${did} ${next || turn(['Pick one small thing and give it ten minutes. Starting is the hardest part.', 'You do not have to finish today. You only have to begin.'], n)}`, f.left > 1 ? 'plan' : null)
     case 'tired': return say(`${turn([`I can hear that${you}. Rest is part of the work, too.`, `Oh, then be kind to yourself${you}.`], n)} ${did ? `${did} That's something.` : ''} Maybe take ten minutes away from the screen.`, 'break')

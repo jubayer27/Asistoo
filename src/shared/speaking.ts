@@ -1,9 +1,16 @@
+import { human } from './warmth'
+
 /** The natural voices that can be chosen. The number is the voice's place in the Kokoro file. */
 export const VOICES: [string, string, number][] = [['heart', 'Heart, American woman', 3], ['bella', 'Bella, American woman', 2], ['sarah', 'Sarah, American woman', 9], ['aoede', 'Aoede, American woman', 1], ['kore', 'Kore, American woman', 5], ['nicole', 'Nicole, American woman, soft', 6], ['michael', 'Michael, American man', 16], ['fenrir', 'Fenrir, American man', 14], ['puck', 'Puck, American man', 18], ['emma', 'Emma, British woman', 21], ['isabella', 'Isabella, British woman', 22], ['george', 'George, British man', 26], ['fable', 'Fable, British man', 25]]
 export const SPEEDS: [number, string][] = [[0.85, 'Slower'], [1, 'Normal'], [1.15, 'Faster'], [1.3, 'Fastest']]
 
 /** Said when an answer takes a moment, so that it is clear the request was heard. */
-export const WAIT = ['Let me check.', 'One moment.', 'Let me look.']
+const THINKING = ['Let me check.', 'Let me look.', 'Hmm, let me think.', 'Good question, let me see.'], DOING = ['One moment.', 'On it.', 'Give me a second.']
+export const WAIT = [...THINKING, ...DOING]
+/** Somebody who is asked something thinks, and somebody who is told to do something begins. */
+export const waitFor = (said: string, n: number) => { const l = /\?\s*$|^(?:(?:hey|so|and|okay|ok)[, ]+)*(?:what|who|where|when|why|how|which|is|are|do|does|did|can|could|should|was|were|tell me)\b/i.test(said.trim()) ? THINKING : DOING; return l[n % l.length]! }
+/** When only its name was said. */
+export const HERE = ['Yes?', "I'm here.", "I'm listening."]
 export const greeting = (now: Date) => `Good ${now.getHours() < 12 ? 'morning' : now.getHours() < 18 ? 'afternoon' : 'evening'}`
 /** Whether a sentence sounds complete, or the user is only thinking about the next word. */
 const HALF = /^(?:(?:please|can you|could you) )?(?:(?:set|start) (?:a |an |the |my )?(?:[a-z]+ )?(?:timer|alarm)(?: for(?: \d+)?)?|(?:move|push|postpone|reschedule) (?:(?!\bto\b|\buntil\b|\btill\b).)+|how many days|.* (?:until|till|to next|on next|every))$/i
@@ -45,6 +52,8 @@ export function phrases(text: string, whole = true): string[] {
   return whole ? all : all.slice(0, -1)
 }
 
+/** "I'm" and "I am" are the same sentence, which is not read twice. */
+const said = (t: string) => human(t).replace(/^(?:Hmm|Sorry|I looked)?,? ?(?:but )?/, '').toLowerCase()
 /** Follows an answer while it is being written and gives every piece exactly once. Long answers are read in part; the rest is on the screen. */
 export function reader(max = 6) {
   let before = '', given: string[] = [], count = 0, told = false
@@ -58,7 +67,7 @@ export function reader(max = 6) {
       return take(phrases(soFar, false))
     },
     /** The final text can differ, for example when the app itself says what was done. */
-    end(text: string, most = max) { max = most; const all = phrases(text); if (all[0] !== given[0]) { given = []; count = 0 } return take(all) }
+    end(text: string, most = max) { max = most; const all = phrases(text); if (!all[0] || !given[0] || said(all[0]) !== said(given[0])) { given = []; count = 0 } return take(all) }
   }
 }
 

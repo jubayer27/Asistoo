@@ -70,6 +70,8 @@ Off until you turn it on, under Assistant, Voice. It needs the listening models 
 2. Press **Teach it my voice** and read five sentences in a quiet room. Other people then no longer start it.
 3. Say **"Hey Asistoo, what's next?"** in one breath, or say the name, wait for the sound and then speak. You can choose another name.
 4. **"Hey" is not needed:** "Maya, open my calendar" works too, when the name comes first. "I told Maya about it" does not wake it. A short name is easier to mishear than a long one.
+5. **If it misses its name,** choose "Teach it my voice" (Assistant, Voice) and read the five sentences. It then also learns how you say the name. Do this again after you choose another name.
+6. **Speak as you like.** "Uh", a word said twice or "open WhatsApp, no wait, Telegram" are no problem. When it did the wrong thing, say "that's not what I wanted", "undo" or "do it again".
 
 - The sound is only checked in memory on this computer. Nothing is recorded or sent.
 - While a video or a call keeps the screen on, answers are only shown, not spoken.
@@ -127,6 +129,25 @@ Both are in Settings, Phone, and both are off until you turn them on.
 ### Projects
 
 For things you build over weeks, like a drone. "Start a project called camera drone", "add 4 motors to the parts list", "I got the motors for the drone project", "log a test: flew for 6 minutes", "write a report about the drone project". The report uses only what you wrote down and marks what is missing.
+
+## Your own pages
+
+Say what you want to keep track of, and Asistoo builds a page for it. For example:
+
+- "Create a course tracking page with three folders, a calendar and my grades"
+- "Make me a page for my trip to Istanbul"
+- "I need a tracker for my gym workouts"
+- "Create a page called Thesis with folders called sources, drafts and feedback"
+
+You can also press + next to "My pages" on the left and write it. What you ask for is what you get. If you say only what the page is for, the usual parts for it are chosen. For subjects it does not know, the local AI chooses. If something is missing, such as the names of your three courses, you are asked.
+
+A page can hold folders, to-do lists, a calendar, a board with steps, tables with totals and averages, notes, links, a goal with a bar, and things to tick off every day. It cannot do things outside these parts, such as edit photos or become an app of its own.
+
+**Put things on it:** "Add chapter 3 to the physics folder", "add an essay on Friday at 5 to my courses page", "add 85 for maths to grades", "move the report to done". Something with a day also appears in the page's calendar and in your tasks, and you are reminded.
+
+**Ask about it:** "What is in the physics folder?", "How is my courses page going?", "Open my courses page".
+
+**Change it:** "Add a table for my costs to this page", "add a folder called Biology", "rename the first folder to Algebra", "remove the calendar from my courses page". Or press "Change this page". Before something with content is removed by voice, you are asked. "Undo" brings it back.
 
 ## Studying
 

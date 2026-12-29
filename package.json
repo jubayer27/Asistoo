@@ -1,7 +1,7 @@
 {
   "name": "asistoo",
   "productName": "Asistoo",
-  "version": "0.17.1",
+  "version": "0.19.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "homepage": "https://github.com/jubayer27/Asistoo",
@@ -22,6 +22,7 @@
     "smoke:companion": "node scripts/smoke-companion.mjs",
     "smoke:day": "node scripts/smoke-day.mjs",
     "smoke:study": "node scripts/smoke-study.mjs",
+    "smoke:pages": "node scripts/smoke-pages.mjs",
     "smoke:more": "node scripts/smoke-more.mjs",
     "smoke:dist": "node scripts/smoke-dist.mjs",
     "dist": "npm run build && node scripts/dist.mjs",

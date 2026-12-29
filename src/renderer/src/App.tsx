@@ -1,7 +1,7 @@
 import { RecordingBar } from './components/Recording'
 import { PapersPage } from './views/PapersPage'
 import { ProjectsPage } from './views/ProjectsPage'
-import { CalendarDays, CheckSquare, Clapperboard, GraduationCap, Hammer, KanbanSquare, Mail, Mic, Newspaper, NotebookText, Plus, Search, Settings as Cog, Sparkles, Sun, Users, Wallet, Workflow } from 'lucide-react'
+import { CalendarDays, CheckSquare, Clapperboard, GraduationCap, LayoutGrid, Hammer, KanbanSquare, Mail, Mic, Newspaper, NotebookText, Plus, Search, Settings as Cog, Sparkles, Sun, Users, Wallet, Workflow } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EventForm, type EventStart } from './components/EventForm'
 import { Palette } from './components/Palette'
@@ -25,6 +25,7 @@ import { MailPage } from './views/MailPage'
 import { MeetingPage } from './views/MeetingPage'
 import { Notes } from './views/Notes'
 import { Settings } from './views/Settings'
+import { NewSpace, SpacePage } from './views/SpacePage'
 import { Tasks } from './views/Tasks'
 import { Today } from './views/Today'
 import { Welcome } from './views/Welcome'
@@ -39,7 +40,7 @@ export function App() {
   const [noteId, setNoteId] = useState<string | null>(null)
   const [palette, setPalette] = useState(false)
   const [toast, setToast] = useState<Toast | null>(null)
-  const [item, setItem] = useState<{ pipeline?: string; card?: string; person?: string; noNext?: boolean; email?: string; compose?: { to: string; name: string; text?: string }; event?: string; topic?: string; piece?: string; practise?: boolean; saved?: boolean }>({})
+  const [item, setItem] = useState<{ pipeline?: string; card?: string; person?: string; noNext?: boolean; email?: string; compose?: { to: string; name: string; text?: string }; event?: string; topic?: string; piece?: string; practise?: boolean; saved?: boolean; space?: string }>({})
   /** The content tab stays the same when coming back from a piece. */
   const tab = useRef<ContentTab>('board')
   const [form, setForm] = useState<EventStart | null>(null)
@@ -48,6 +49,7 @@ export function App() {
   const accounts = useLive(() => api.mailAccounts(), [])
   const pipelines = useLive(() => api.listPipelines(), [])
   const areas = useLive(() => api.listAreas(), [])
+  const spaces = useLive(() => api.spaces(), [])
   const setup = useLive(() => api.setup(), [])
   const timer = useRef(0)
 
@@ -68,6 +70,7 @@ export function App() {
       openSaved: () => { setTaskId(null); setItem({ saved: true }); setVisit((n) => n + 1); setView('news') },
       editEvent: setForm,
       schedule: setFinding,
+      openSpace: (space: string) => { setTaskId(null); setItem({ space }); setVisit((n) => n + 1); setView('space') },
       openPerson: (person: string) => { setTaskId(null); setItem({ person }); setView('people') },
       openBoard: (pipeline: string, noNext = false) => { setTaskId(null); setItem({ pipeline, noNext }); setView('board') },
       openSetup: (pipeline: string) => { setTaskId(null); setItem({ pipeline }); setView('setup') },
@@ -97,7 +100,7 @@ export function App() {
       api.onOpenEmail((id) => latest.current.openEmail(id)),
       api.onOpenContent((id) => latest.current.openContent(id)),
       api.onError((text) => latest.current.toast({ text, bad: true })),
-      api.onGo((go) => { const u = latest.current; setPalette(false); if ('page' in go) u.go(go.page as View); else if ('board' in go) u.openBoard(go.board); else openRecord(u, go.ref.kind, go.ref.id) }),
+      api.onGo((go) => { const u = latest.current; setPalette(false); if ('page' in go) u.go(go.page as View); else if ('board' in go) u.openBoard(go.board); else if ('space' in go) u.openSpace(go.space); else openRecord(u, go.ref.kind, go.ref.id) }),
       api.onCommand((name) => {
         const u = latest.current
         // The guide is finished or skipped with its own buttons.
@@ -123,6 +126,9 @@ export function App() {
         <nav className="side" aria-label="Main">
           <div className="find-row"><button className="find" title={`Search or add (${mac ? '⌘K' : 'Ctrl+K'})`} onClick={() => setPalette(true)}><Search size={15} />Search</button><button className="find" aria-label="Talk" title="Talk" onClick={() => ui.run(() => api.openTalk())}><Mic size={16} /></button></div>
           {NAV.filter(([id]) => !(setup.hidden as string[]).includes(id)).map(([id, label, Icon]) => <button key={id} className="nav" aria-current={view === id || (id === 'calendar' && view === 'event') || (id === 'learning' && view === 'topic') || (id === 'content' && view === 'piece') || (id === 'assistant' && view === 'learned') || (id === 'today' && (view === 'morning' || view === 'evening')) ? 'page' : undefined} onClick={() => ui.go(id)}><Icon size={17} />{label}{id === 'mail' && !!counts?.reply && <small title="Need a reply">{counts.reply}</small>}</button>)}
+          <div className="side-head">My pages<button className="icon" aria-label="Create a page" title="Create a page" onClick={() => ui.go('new-space')}><Plus size={15} /></button></div>
+          {spaces?.map((s) => <button key={s.id} className="nav" aria-current={view === 'space' && item.space === s.id ? 'page' : undefined} onClick={() => ui.openSpace(s.id)}><LayoutGrid size={17} /><span>{s.name}</span>{s.open > 0 && <small title="Open, with a date">{s.open}</small>}</button>)}
+          {spaces && !spaces.length && <button className="nav" aria-current={view === 'new-space' ? 'page' : undefined} onClick={() => ui.go('new-space')}><Plus size={17} />Describe one</button>}
           <div className="side-head">Pipelines<button className="icon" aria-label="Create a pipeline" title="Create a pipeline" onClick={() => ui.go('new-pipeline')}><Plus size={15} /></button></div>
           {pipelines?.map((p) => <button key={p.id} className="nav" aria-current={item.pipeline === p.id && (view === 'board' || view === 'setup') ? 'page' : undefined} onClick={() => ui.openBoard(p.id)}><KanbanSquare size={17} /><span>{p.name}</span>{p.openCards > 0 && <small>{p.openCards}</small>}</button>)}
           {pipelines && !pipelines.length && <button className="nav" onClick={() => ui.go('new-pipeline')}><Plus size={17} />Create one</button>}
@@ -143,6 +149,8 @@ export function App() {
           {view === 'content' && <ContentPage key={visit} start={tab.current} pick={(t) => { tab.current = t }} />}
           {view === 'piece' && item.piece && <ContentItemPage key={item.piece} id={item.piece} />}
           {view === 'learning' && <LearningPage key={`${visit}${!!item.practise}`} practise={!!item.practise} />}
+          {view === 'new-space' && <NewSpace key={visit} />}
+          {view === 'space' && item.space && <SpacePage key={`${item.space}${visit}`} id={item.space} gone={() => ui.go('today')} />}
           {view === 'projects' && <ProjectsPage key={visit} />}
           {view === 'papers' && <PapersPage key={visit} pipeline={item.pipeline ?? null} />}
           {view === 'money' && <MoneyPage key={visit} />}

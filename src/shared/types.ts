@@ -1,6 +1,7 @@
 import type { LogKind as LogKindOfProject, PhoneState, Project, ProjectDetail, RecordState } from './more'
 import type { Papers } from './papers'
 import type { Attachment, AttachTo } from './files'
+import type { ColumnType, PartKind, Space, SpaceDetail, SpaceItemInput } from './spaces'
 import type { Mode } from './hands'
 import type { Power } from './power'
 import type { Learned } from './skills'
@@ -64,7 +65,7 @@ export type AttentionItem = { reason: string; level: Level } & ({ task: Task; ca
 export interface TodayData { attention: AttentionItem[]; upcoming: Task[]; doneToday: Task[]; agenda: CalEvent[]; noNext: { pipelineId: string; name: string; count: number }[]; otherEmails: number; recentNotes: Note[]; isEmpty: boolean }
 /** Today, with the parts that come from the plan, the news and learning. */
 export interface TodayPage extends TodayData { focus: Task[]; planned: boolean; reviewed: boolean; posts: Post[]; ready: Ready[]; news: NewsItem[]; learning: { due: number; studying: LearningHome['studying']; topics: number } }
-export interface SearchHit { kind: 'task' | 'note' | 'card' | 'person' | 'email' | 'event' | 'topic' | 'news' | 'content'; id: string; title: string; snippet: string; done: boolean }
+export interface SearchHit { kind: 'task' | 'note' | 'card' | 'person' | 'email' | 'event' | 'topic' | 'news' | 'content' | 'space'; id: string; title: string; snippet: string; done: boolean }
 export interface AppInfo { version: string; dataDir: string; tasks: number; notes: number; people: number; countryCode: string; hasSample: boolean; lastAutoBackup: string | null; power: string; powerNow: Power }
 
 /** Every call the interface can make. The preload script exposes exactly these names. */
@@ -107,6 +108,25 @@ export interface Api {
   deleteCard(id: string): Promise<void>
   restoreCard(id: string): Promise<void>
   addCheck(cardId: string, name: string): Promise<void>
+  spaces(): Promise<Space[]>
+  /** By its id, or the id of something on it. */
+  getSpace(id: string): Promise<SpaceDetail | null>
+  openedSpace(id: string): Promise<void>
+  /** Builds a page from a wish in the user's own words. */
+  buildSpace(wish: string): Promise<string>
+  saveSpace(s: { id: string; name: string }): Promise<void>
+  deleteSpace(id: string): Promise<void>
+  restoreSpace(id: string): Promise<void>
+  saveSpacePart(p: { id?: string; spaceId?: string; kind?: PartKind; name?: string; text?: string; goal?: number; have?: number; unit?: string }): Promise<string>
+  moveSpacePart(id: string, up: boolean): Promise<void>
+  deleteSpacePart(id: string): Promise<void>
+  restoreSpacePart(id: string): Promise<void>
+  /** A folder, a step of a board or a column. */
+  saveSpaceGroup(g: { partId: string; id?: string; name?: string; type?: ColumnType; gone?: boolean }): Promise<string>
+  saveSpaceItem(x: SpaceItemInput): Promise<string>
+  deleteSpaceItem(id: string): Promise<void>
+  restoreSpaceItem(id: string): Promise<void>
+  tickSpaceItem(id: string, day: string, on: boolean): Promise<void>
   projects(): Promise<Project[]>
   getProject(id: string): Promise<ProjectDetail | null>
   saveProject(p: { id?: string; name?: string; about?: string; done?: boolean }): Promise<string>
@@ -418,7 +438,7 @@ export const API_METHODS = [
   'listNotes', 'getNote', 'createNote', 'updateNote', 'deleteNote', 'restoreNote',
   'listAreas', 'saveArea', 'deleteArea', 'search',
   'listPipelines', 'createPipeline', 'updatePipeline', 'deletePipeline', 'restorePipeline', 'saveStage', 'deleteStage', 'saveField', 'deleteField', 'reorder',
-  'papers', 'askPapers', 'projects', 'getProject', 'saveProject', 'deleteProject', 'restoreProject', 'savePart', 'deletePart', 'addProjectLog', 'deleteProjectLog', 'projectReport', 'recording', 'startRecording', 'stopRecording', 'recordPiece', 'recordHears', 'makeSubtitles', 'phone', 'setPhonePage', 'pairPhone', 'stopPairing', 'forgetPhone', 'setPhoneTasks', 'getBriefing', 'setBriefing',
+  'spaces', 'getSpace', 'openedSpace', 'buildSpace', 'saveSpace', 'deleteSpace', 'restoreSpace', 'saveSpacePart', 'moveSpacePart', 'deleteSpacePart', 'restoreSpacePart', 'saveSpaceGroup', 'saveSpaceItem', 'deleteSpaceItem', 'restoreSpaceItem', 'tickSpaceItem', 'papers', 'askPapers', 'projects', 'getProject', 'saveProject', 'deleteProject', 'restoreProject', 'savePart', 'deletePart', 'addProjectLog', 'deleteProjectLog', 'projectReport', 'recording', 'startRecording', 'stopRecording', 'recordPiece', 'recordHears', 'makeSubtitles', 'phone', 'setPhonePage', 'pairPhone', 'stopPairing', 'forgetPhone', 'setPhoneTasks', 'getBriefing', 'setBriefing',
   'listCards', 'getCard', 'createCard', 'moveCard', 'undoMove', 'setValue', 'deleteCard', 'restoreCard', 'addCheck', 'setCheck', 'deleteCheck', 'addLog', 'deleteLog', 'tasksForCard',
   'listPeople', 'matchPeople', 'savePerson', 'deletePerson', 'restorePerson', 'contact', 'setCountryCode', 'csvOpen', 'csvImport', 'csvExport',
   'calendarSetup', 'chooseGoogleClient', 'connectGoogle', 'cancelGoogle', 'disconnectGoogle', 'syncCalendar', 'setCalendar', 'listEvents', 'getMeeting', 'eventsForPerson', 'saveEvent', 'deleteEvent', 'restoreEvent', 'respondEvent', 'saveMeetingNotes',

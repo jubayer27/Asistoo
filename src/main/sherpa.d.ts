@@ -20,6 +20,13 @@ declare module 'sherpa-onnx-node' {
     reset(s: Stream): void
     getResult(s: Stream): { keyword: string }
   }
+  export class OnlineRecognizer {
+    constructor(config: object)
+    createStream(): Stream
+    isReady(s: Stream): boolean
+    decode(s: Stream): void
+    getResult(s: Stream): { text: string; tokens?: string[] }
+  }
   export class SpeakerEmbeddingExtractor {
     constructor(config: object)
     createStream(): Stream

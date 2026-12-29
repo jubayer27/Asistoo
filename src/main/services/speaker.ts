@@ -1,6 +1,6 @@
 import { pace } from '@shared/warmth'
 import { z } from 'zod'
-import { greeting, spokenIn, VOICES, WAIT } from '@shared/speaking'
+import { greeting, HERE, spokenIn, VOICES, WAIT } from '@shared/speaking'
 import { Pack, type PackFile } from './download'
 import { limits } from './power'
 import { Line, type Worker } from './line'
@@ -34,7 +34,12 @@ export class Speaker {
   private send(text: string) { const { voice, speed } = this.prefs(), v = VOICES.find((x) => x[0] === voice)!; return this.line.send({ dir: this.dir, text, sid: v[2], british: ['emma', 'george'].includes(voice), speed: speed * pace(text) }) }
   private usable() { return this.prefs().voice !== 'system' && this.ready() }
   /** Loads the voice before the answer is there, and prepares what is said while the AI is thinking. */
-  warm() { if (this.usable()) for (const t of [...WAIT, greeting(new Date()) + '.']) void this.say(t).catch(() => {}) }
+  warm() {
+    if (!this.usable()) return
+    // A few at a time, so that the answer never has to wait for them.
+    const { voice, speed } = this.prefs(), l = [HERE[0]!, WAIT[0]!, `${greeting(new Date())}.`, ...HERE, ...WAIT].filter((t, i, all) => all.indexOf(t) === i && !this.heard.has(`${voice} ${speed} ${t}`))
+    for (const t of l.slice(0, 4)) void this.say(t).catch(() => {})
+  }
   /** The sound of one sentence, or null when a voice of the computer has to read it. */
   async say(raw: unknown): Promise<Sound | null> {
     const text = z.string().max(400).parse(raw)

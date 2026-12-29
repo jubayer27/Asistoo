@@ -1,6 +1,6 @@
 /** Requests about files. The words are taken apart here, and what they mean is checked where the files are. */
 export interface Attachment { id: string; name: string; missing: boolean }
-export type AttachTo = 'task' | 'event' | 'note' | 'card' | 'person' | 'topic' | 'work'
+export type AttachTo = 'task' | 'event' | 'note' | 'card' | 'person' | 'topic' | 'work' | 'space'
 export const KINDS: Record<string, string[]> = {
   pdf: ['pdf'], image: ['png', 'jpg', 'jpeg', 'heic', 'gif', 'webp', 'tiff', 'bmp', 'svg'], video: ['mp4', 'mov', 'mkv', 'avi', 'm4v', 'webm'], audio: ['mp3', 'm4a', 'wav', 'aac', 'flac', 'aiff'],
   document: ['doc', 'docx', 'pages', 'txt', 'rtf', 'md', 'odt', 'pdf'], sheet: ['xls', 'xlsx', 'csv', 'numbers', 'tsv', 'ods'], slides: ['ppt', 'pptx', 'key', 'odp'], archive: ['zip', 'rar', '7z', 'tar', 'gz', 'tgz'], installer: ['dmg', 'pkg', 'iso']

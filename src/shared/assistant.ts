@@ -1,3 +1,4 @@
+import { corrected, misheard, otherwise, smooth } from './spoken'
 import { more } from './more'
 import { moneyAsk, spending } from './money'
 import { thinkAlong } from './companion'
@@ -13,7 +14,7 @@ export interface Ref { kind: SearchHit['kind']; id: string; title: string }
 export interface Act { text: string; state: 'done' | 'waiting' | 'declined' | 'undone' | 'failed'; ref: Ref | null; canUndo: boolean; /** Only an idea, so nothing waits for the answer. */ idea?: boolean }
 export interface Message { id: string; role: 'user' | 'assistant'; text: string; acts: Act[]; sources: Ref[]; at: string; /** The cloud AI that helped with it, or empty. */ cloud?: string; /** Said before what was done, but not shown. */ lead?: string; /** Only a click or some typing, which the user sees. */ quiet?: boolean; /** It goes on listening for clicks and typing. */ mode?: '' | 'stay' | 'dictate'; /** It is read aloud to the end. */ full?: boolean; /** Part of a longer conversation, so the next answer is waited for. */ more?: boolean }
 /** Where the main window should go after a command. */
-export type Go = { page: string } | { board: string } | { ref: Ref }
+export type Go = { page: string } | { board: string } | { space: string } | { ref: Ref }
 
 export type Step = { kind: 'open' | 'quit' | 'task'; text: string } | { kind: 'volume' | 'wait'; n: number }
 export const STEPS: [Step['kind'], string][] = [['open', 'Open'], ['quit', 'Quit app'], ['volume', 'Set volume'], ['task', 'Add a task'], ['wait', 'Wait']]
@@ -140,6 +141,17 @@ export function smallTalk(raw: string): { what: 'said' | 'missed' | 'hello' | 'u
 
 /** Common commands that need no AI, so they work at once and even without Ollama. */
 export function quick(raw: string, now = new Date()): Command | null {
+  // Another way to say something the app knows. Only when the app then really knows it.
+  const other = otherwise(raw), same = other ? plainly(other, now) : null
+  if (same) return same
+  const c = plainly(raw, now)
+  // "Open WhatsApp, no wait, Telegram": only when the correction makes a clear request.
+  for (const t of corrected(smooth(raw))) { const x = plainly(t, now); if (x && (typeof x === 'string' ? false : typeof c !== 'object' || !c || c.tool === x.tool || t === corrected(smooth(raw))[0])) return x }
+  if (c) return c
+  const t = misheard(request(raw)), x = t ? plainly(t, now) : null
+  return x && typeof x === 'object' && !['answer', 'add_task'].includes(x.tool) || (x && typeof x === 'object' && /^remind/i.test(t!)) ? x : null
+}
+function plainly(raw: string, now: Date): Command | null {
   const s = request(raw) || raw.trim()
   if (/^(yes|yeah|yep|sure|do it|go ahead|confirm|yes,? (please|do it)|হ্যাঁ|হ্যা|ঠিক আছে)$/i.test(s)) return 'yes'
   if (/^(no|nope|cancel|stop|stop it|don'?t|do not|never ?mind|forget it|না|থামো)$/i.test(s)) return 'no'

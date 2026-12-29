@@ -374,7 +374,27 @@ export const MIGRATIONS: string[] = [
   CREATE TRIGGER attachments_work AFTER DELETE ON course_work BEGIN DELETE FROM attachments WHERE kind = 'work' AND ref = old.id; END;
   `,
   // Which cloud AI wrote an answer. Empty when it was made on this computer.
-  `ALTER TABLE assistant_messages ADD COLUMN cloud TEXT NOT NULL DEFAULT '';`
+  `ALTER TABLE assistant_messages ADD COLUMN cloud TEXT NOT NULL DEFAULT '';`,
+  // Pages the user describes, their parts, and what is in them
+  `
+  CREATE TABLE spaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', opened_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
+  CREATE TABLE space_parts (id TEXT PRIMARY KEY, space_id TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE, kind TEXT NOT NULL, name TEXT NOT NULL, setup TEXT NOT NULL DEFAULT '{}', position INTEGER NOT NULL, deleted_at TEXT);
+  CREATE INDEX space_parts_of ON space_parts (space_id);
+  CREATE TABLE space_items (id TEXT PRIMARY KEY, part_id TEXT NOT NULL REFERENCES space_parts(id) ON DELETE CASCADE, group_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', day TEXT, time TEXT, done_at TEXT, vals TEXT NOT NULL DEFAULT '{}', task_id TEXT, hid INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT);
+  CREATE INDEX space_items_of ON space_items (part_id);
+  CREATE TRIGGER space_items_ai AFTER INSERT ON space_items BEGIN
+    INSERT INTO search_index(kind, ref, title, body) VALUES ('space', new.id, new.title, new.body);
+    INSERT OR REPLACE INTO search_ref VALUES ('space', new.id, last_insert_rowid());
+  END;
+  CREATE TRIGGER space_items_au AFTER UPDATE OF title, body ON space_items BEGIN
+    UPDATE search_index SET title = new.title, body = new.body WHERE rowid = (SELECT row FROM search_ref WHERE kind = 'space' AND ref = new.id);
+  END;
+  CREATE TRIGGER space_items_ad AFTER DELETE ON space_items BEGIN
+    DELETE FROM search_index WHERE rowid = (SELECT row FROM search_ref WHERE kind = 'space' AND ref = old.id);
+    DELETE FROM search_ref WHERE kind = 'space' AND ref = old.id;
+    DELETE FROM attachments WHERE kind = 'space' AND ref = old.id;
+  END;
+  `
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

@@ -224,7 +224,8 @@ export class Store {
       LEFT JOIN (${LIVE_CARDS}) c ON s.kind = 'card' AND c.id = s.ref
       LEFT JOIN threads m ON s.kind = 'email' AND m.id = s.ref
       LEFT JOIN people p ON s.kind = 'person' AND p.id = s.ref AND p.deleted_at IS NULL
-      WHERE ${where.join(' AND ')} AND (t.id IS NOT NULL OR n.id IS NOT NULL OR c.id IS NOT NULL OR p.id IS NOT NULL OR m.id IS NOT NULL)
+      LEFT JOIN (SELECT i.id FROM space_items i JOIN space_parts q ON q.id = i.part_id AND q.deleted_at IS NULL JOIN spaces o ON o.id = q.space_id AND o.deleted_at IS NULL LEFT JOIN tasks k ON k.id = i.task_id AND k.deleted_at IS NULL WHERE i.deleted_at IS NULL AND i.hid = 0 AND k.id IS NULL) sp ON s.kind = 'space' AND sp.id = s.ref
+      WHERE ${where.join(' AND ')} AND (t.id IS NOT NULL OR n.id IS NOT NULL OR c.id IS NOT NULL OR p.id IS NOT NULL OR m.id IS NOT NULL OR sp.id IS NOT NULL)
       ORDER BY t.completed_at IS NOT NULL, ${long.length ? 'bm25(search_index, 0, 0, 8, 1)' : 's.rowid DESC'} LIMIT 40`).all(...args) as Row[]
     // A person who already shows up through a card is not listed twice.
     const shown = new Set(rows.map((r) => r.person_id).filter(Boolean))

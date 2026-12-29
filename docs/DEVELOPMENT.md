@@ -36,6 +36,7 @@ This puts a `.dmg` and a `.zip` in `dist`, for the kind of computer it runs on. 
 | `npm run smoke:voice` | Mac only. Speaks generated sentences to the app: the name, pauses, noise and another voice. Set `SMOKE_VOICE` to the `speech` folder of an installed Asistoo |
 | `npm run smoke:stop` | Mac only. Checks that it can be stopped and interrupted while it speaks, and that other voices start nothing. Needs `SMOKE_VOICE` too |
 | `npm run smoke:companion` | Checks web answers, briefing and character with a small web of its own. Add `AI=1` to use the local AI |
+| `npm run smoke:pages` | Checks pages people describe themselves, by voice and by hand. Add `AI=1` to let the local AI design one |
 | `npm run smoke:study` | Checks courses, assignments, exams, marks and practice. Add `AI=1` to use the local AI |
 | `node scripts/measure-idle.mjs` | Mac only. Measures how much of the processor the app uses while nobody uses it. `LIMIT=8` makes it fail above 8% of one core. Needs `SMOKE_VOICE` |
 | `npm run smoke:more` | Mac only. Checks papers, projects, a spoken meeting, subtitles, the briefing and the page for the phone. Needs `SMOKE_VOICE`. Add `AI=1` to use the local AI |

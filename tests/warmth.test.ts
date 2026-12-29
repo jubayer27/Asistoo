@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { appendFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { toDay } from '@shared/dates'
-import { comfort, mood, natural, pace, personal } from '@shared/warmth'
+import { advice, comfort, human, mood, natural, pace, personal } from '@shared/warmth'
 import { openApp, type Db } from '../src/main/db/open'
 import { Agent } from '../src/main/services/agent'
 import { Ai } from '../src/main/services/ai'
@@ -82,3 +82,23 @@ it.skipIf(!process.env.TALK)('talks with the real AI', async () => {
   real = true; open(); p.store.createTask({ title: 'Write the script for the video', dueDate: toDay(now) })
   for (const t of ["I am worried about Nadia's visa interview tomorrow", 'I am sad because my video got only 20 views', 'I got the scholarship I wanted so much!', 'My father is in hospital', 'আমি আজকে খুব ক্লান্ত', 'Do you think I can finish university and run a business at the same time?', 'tell me a joke', 'search Google for best microphone for youtube', 'open my calendar']) { const s = Date.now(), m = await say(t); appendFileSync(process.env.TALK!, `${((Date.now() - s) / 1000).toFixed(1)}s ${t}\n   => ${m.text}\n`) }
 }, 120_000)
+
+describe('sounding like a person', () => {
+  it('asks like a person, and keeps names as they are', () => {
+    expect(human('Shall I do this? Delete the task "I will not do it"')).toBe('Just to be sure, shall I delete the task "I will not do it"?')
+    expect(human('Shall I do this? Add the task "Buy milk" for tomorrow')).toMatch(/^(?:Shall I|Do you want me to) add the task "Buy milk" for tomorrow\?$/)
+    expect(human('Shall I do this? Add the task "A". Add the task "B"')).toMatch(/: Add the task "A"\. Add the task "B"\. Is that okay\?$/)
+    expect(human('Shall I do this? Look up weather online from now on. They see the city, and nothing else')).toMatch(/look up weather online from now on\? They see the city, and nothing else\.$/)
+    expect(human('I could not find "it is"')).toMatch(/couldn't find "it is"$/); expect(human('That is all. I will do it.')).toBe("That's all. I'll do it."); expect(human('Do it as it is.')).toBe('Do it as it is.'); expect(human('আমি পারব')).toBe('আমি পারব')
+    for (const s of ['I could not find that.', 'It is late.', 'Shall I do this? Delete the task "x"']) expect(human(human(s))).toBe(human(s))
+  })
+  it('notices when it did it wrong, and offers to take it back', async () => {
+    await say('add a task to call the printer on Friday'); const m = await say("that's not what I wanted at all, why don't you understand me")
+    expect(mood("you don't understand me")).toBe('upset'); expect(mood('this is not working')).toBe('upset'); expect(mood('the printer is not working')).toBeNull(); expect(mood("I don't understand this contract")).toBeNull(); expect(m.text).toBeTruthy()
+    await say('add a task to call the bank on Friday'); const n = await say('why do you never listen to me'); expect(n.text).toMatch(/sorry/i); expect(n.text).toMatch(/I heard "add a task to call the bank on Friday"/); expect(n.text).toMatch(/say "undo"/)
+  })
+  it('does the last thing again', async () => { await say('search Google for best camera'); await say('that was wrong, do it again'); expect(did.length).toBe(2); expect(did[1]).toBe(did[0]) })
+  it('offers to look on the web for what is not here', async () => { const m = await say('open Blender'); expect(m.text).toMatch(/couldn't find anything called "Blender" on this computer\. Shall I search the web for it\?/i); await say('yes'); expect(did.at(-1)).toMatch(/Blender/) })
+  it.each(['How do I grow my YouTube channel?', 'What should I eat tonight?', 'Should I hire someone or do it all alone?', 'I need some ideas for a birthday gift', 'I am not sure if I should hire someone'])('wants advice: %s', (s) => expect(advice(s)).toBe(true))
+  it.each(['What should I do now?', 'How do I install the app?', 'What is the visa fee for Malta?', 'Should I send the documents today?', 'open the calendar', 'How do I say thank you in Malay?', 'What do I have to do first?'])('does not: %s', (s) => expect(advice(s)).toBe(false))
+})

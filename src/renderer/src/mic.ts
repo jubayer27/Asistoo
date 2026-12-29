@@ -92,7 +92,7 @@ export async function listen(o: { level(v: number): void; writing(): void; /** T
   const own = !o.on, mic = o.on ?? await open(), as = own ? o.as ?? 'talk' : 'ear', parts: Int16Array[] = [...(o.woken ?? [])], wait = o.pause ?? 1
   o.began?.()
   // Time is counted in sound, not by the clock, so a busy computer never cuts a sentence short.
-  let now = 0, spoke = 0, quiet = 0, floor = 0.02, over = false, asked = false, enough = 150, guess: { at: number; text: string | null; /** Not meant for the app. */ no?: boolean; words: Promise<string | null>; mine?: Promise<boolean> } | null = null, live = false, shown = 0, finish = (_: string | null) => {}, fail = (_: unknown) => {}
+  let now = 0, spoke = 0, quiet = 0, floor = 0.02, over = false, asked = false, enough = 150, guess: { at: number; text: string | null; /** Not meant for the app. */ no?: boolean; words: Promise<string | null>; mine?: Promise<boolean> } | null = null, live = false, shown = 0, unsaid = 0, finish = (_: string | null) => {}, fail = (_: unknown) => {}
   let line: Promise<unknown> = Promise.resolve()
   const done = new Promise<string | null>((ok, no) => { finish = ok; fail = no })
   const close = () => { if (over) return false; over = true; r.mark = mic.mark(); if (own) { mic.close(); void api.earDone(as).catch(() => {}) } else mic.leave(hear); return true }
@@ -130,12 +130,12 @@ export async function listen(o: { level(v: number): void; writing(): void; /** T
       const g: NonNullable<typeof guess> = guess = { at: now, text: null, words: write() }
       // Whose voice it is, is checked in the meantime too.
       if (o.check) { g.mine = api.isMe(join(parts), o.sure, o.short); g.mine.catch(() => {}) }
-      g.words.then((t) => { g.text = t; if (guess !== g || over) return; if (t === '' && !cued) { cued = true; o.alone?.() } g.no = t === null; if (t) o.words?.(t) }, (e) => { if (guess === g && close()) fail(e) })
+      g.words.then((t) => { g.text = t; if (guess !== g || over) return; if (t === '' && !cued && /* Not into the middle of a request */ now - quiet > 150) { cued = true; o.alone?.() } g.no = t === null; if (t) o.words?.(t) }, (e) => { if (guess === g && close()) fail(e) })
     }
     // Shown while the user speaks. One at a time, so that a slow computer never falls behind.
     if (o.words && on && begun && !live && now - shown > 500) {
       live = true; shown = now
-      api.hearSoFar(join(parts), as2).then((t) => { if (!over && t) o.words?.(t) }, () => {}).finally(() => { live = false })
+      api.hearSoFar(join(parts), as2).then((t) => { if (over) return; if (t) o.words?.(t); /* Somebody talks on and on, and the name was not in it. */ unsaid = t === null ? unsaid + 1 : 0; if (o.bare && unsaid > 1 && now > 3500) void end('nothing') }, () => {}).finally(() => { live = false })
     }
     const known = guess && guess.at >= quiet ? guess.text : null
     // Somebody only spoke about a person with that name. A short pause is not enough to be certain.
@@ -236,6 +236,8 @@ export function ring(): () => void {
   const t = setInterval(() => void once(), 2500)
   return () => { over = true; clearInterval(t) }
 }
+/** "Yes?" when only its name was said, like a person who looks up. Two notes when there is no natural voice. */
+export async function sayHere(text: string) { const mine = current, s = await api.saySentence(text).catch(() => null); if (mine !== current) return; if (s) await play(s); else await chime() }
 /** Two soft notes, so that it is clear without looking that the name was heard. */
 export async function chime() {
   ctx ??= new AudioContext()

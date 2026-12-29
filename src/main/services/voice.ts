@@ -92,13 +92,13 @@ export class Voice {
     } finally { this.busy-- }
   }
   /** What has been said so far, while the user is still speaking. Empty when there is nothing certain to show. */
-  async soFar(raw: unknown, names: (heard: string) => string): Promise<string> {
+  async soFar(raw: unknown, names: (heard: string) => string, call = ''): Promise<string> {
     const pcm = this.sound(raw), { languages } = this.prefs(), quick = this.quick(), language = languages.length > 1 ? this.language : languages[0]!
     // The accurate model works on what is there already, so that only the last words are left when the user stops.
     const ahead = (heard: string) => { if (!this.busy && pcm.byteLength - this.begin.at > 2 * 32_000) void this.accurate(pcm, language!, names(heard)).catch(() => {}) }
     // Only English is written well enough by the quick model.
     if (language !== 'en' || !quick) { if (language) ahead(''); return this.begin.text }
-    const whole = tidy((await this.send({ file: this.file(quick), pcm, language, prompt: '' })).text)
+    const whole = tidy((await this.send({ file: this.file(quick), pcm, language, prompt: call })).text)
     ahead(whole)
     return carryOn(this.begin.text, whole)?.text ?? whole
   }
@@ -124,13 +124,13 @@ export class Voice {
   }
   // Related languages are easily confused, for example Bangla with Hindi. Only the chosen ones are possible.
   private known(found: string) { const l = this.prefs().languages; return l.includes(found) ? found : l.includes('en') ? l.find((x) => x !== 'en')! : l[0]! }
-  /** simple: whether the words are a request that the quick model can be trusted with, because it holds no names. */
-  async hear(raw: unknown, names: (heard: string) => string, simple: (text: string) => boolean = () => false): Promise<string> {
+  /** simple: whether the words are a request that the quick model can be trusted with, because it holds no names. call: how the assistant is called, when the sentence begins with that. */
+  async hear(raw: unknown, names: (heard: string) => string, simple: (text: string) => boolean = () => false, call = ''): Promise<string> {
     const pcm = this.sound(raw), { languages } = this.prefs(), quick = this.quick(), mine = ++this.turn
     let sure = languages.length > 1 ? await this.early : languages[0]!
     let heard = ''
     if (quick && languages.includes('en') && (!sure || sure === 'en')) {
-      const q = await this.send({ file: this.file(quick), pcm, language: sure ?? 'auto', prompt: '' })
+      const q = await this.send({ file: this.file(quick), pcm, language: sure ?? 'auto', prompt: call })
       heard = tidy(q.text)
       if (!sure && q.language === 'en') sure = this.language = 'en'
       if ((sure ?? this.known(q.language)) === 'en') {

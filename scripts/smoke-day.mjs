@@ -43,7 +43,7 @@ try {
     m = await ask('read my last download'); assert.match(m.text, /Shall I do this\?/); assert.ok(m.acts.every((a) => a.state === 'waiting')); assert.match(m.acts.map((a) => a.text).join(' '), /Jan 15, 2027/); await ask('yes'); await shot('2-document')
   }
   // A correction stays, also after a restart.
-  await ask('open Recorder'); await ask('that was wrong'); await ask('the action'); assert.match((await ask('open my calendar')).text, /I will remember/)
+  await ask('open Recorder'); await ask('that was wrong'); await ask('the action'); assert.match((await ask('open my calendar')).text, /I(?: wi|')ll remember/)
   assert.match((await ask('evening review')).text, /You finished|No task was finished/); let e = await ask('yes'); for (let i = 0; i < 3 && !/Have a good evening/.test(e.text); i++) e = await ask('it went well'); assert.match(e.text, /Have a good evening/)
   await app.close(); app = await start(); await ready()
   const before = (await did()).length; assert.equal((await ask('please open recorder')).acts[0].text, 'Opened Calendar'); assert.equal((await did()).length, before)

@@ -7,7 +7,7 @@ import type { Area, Bridge, SearchHit } from '@shared/types'
 declare global { interface Window { asistoo: Bridge } }
 export const api = window.asistoo
 
-export type View = 'today' | 'tasks' | 'notes' | 'people' | 'mail' | 'calendar' | 'event' | 'news' | 'learning' | 'money' | 'projects' | 'papers' | 'topic' | 'content' | 'piece' | 'morning' | 'evening' | 'assistant' | 'learned' | 'automations' | 'settings' | 'board' | 'card' | 'setup' | 'new-pipeline' | 'setup-guide'
+export type View = 'today' | 'tasks' | 'notes' | 'people' | 'mail' | 'calendar' | 'event' | 'news' | 'learning' | 'money' | 'projects' | 'papers' | 'topic' | 'content' | 'piece' | 'morning' | 'evening' | 'assistant' | 'learned' | 'automations' | 'settings' | 'board' | 'card' | 'setup' | 'space' | 'new-space' | 'new-pipeline' | 'setup-guide'
 export interface Toast { text: string; undo?: () => void; bad?: boolean }
 interface Ui {
   areas: Area[]
@@ -25,6 +25,8 @@ interface Ui {
   openSaved(): void
   hasMail: boolean
   openPerson(id: string): void
+  /** An own page, by its id or by something on it. */
+  openSpace(id: string): void
   openBoard(id: string, noNext?: boolean): void
   openSetup(id: string): void
   openPapers(pipeline: string): void
@@ -39,7 +41,7 @@ export const UiContext = createContext<Ui>(null!)
 export const useUi = () => useContext(UiContext)
 
 /** Opens any record that search or the assistant can find. */
-export const openRecord = (ui: Ui, kind: SearchHit['kind'], id: string) => ({ task: ui.openTask, note: ui.openNote, card: ui.openCard, person: ui.openPerson, email: ui.openEmail, event: ui.openEvent, topic: ui.openTopic, news: ui.openSaved, content: ui.openContent })[kind](id)
+export const openRecord = (ui: Ui, kind: SearchHit['kind'], id: string) => ({ task: ui.openTask, note: ui.openNote, card: ui.openCard, person: ui.openPerson, email: ui.openEmail, event: ui.openEvent, topic: ui.openTopic, news: ui.openSaved, content: ui.openContent, space: ui.openSpace })[kind](id)
 export const mac = navigator.platform.startsWith('Mac')
 
 /** Loads data, then reloads it whenever anything in the database changes. */

@@ -1,4 +1,4 @@
-import { CalendarDays, CheckSquare, Clapperboard, FileText, GraduationCap, Mail, Newspaper, Plus, Search, Sparkles, UserRound } from 'lucide-react'
+import { CalendarDays, CheckSquare, Clapperboard, FileText, GraduationCap, LayoutGrid, Mail, Newspaper, Plus, Search, Sparkles, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { at as moment } from '@shared/calendar'
 import { parseCapture } from '@shared/capture'
@@ -23,7 +23,7 @@ export function Palette({ close }: { close: () => void }) {
   const parsed = q ? parseCapture(q) : null
   const items = [
     ...(q ? hits : []).map((h) => ({
-      key: h.id, icon: h.kind === 'task' ? <CheckSquare size={16} /> : h.kind === 'note' ? <FileText size={16} /> : h.kind === 'email' ? <Mail size={16} /> : h.kind === 'event' ? <CalendarDays size={16} /> : h.kind === 'topic' ? <GraduationCap size={16} /> : h.kind === 'news' ? <Newspaper size={16} /> : h.kind === 'content' ? <Clapperboard size={16} /> : <UserRound size={16} />, title: h.title, sub: h.snippet, done: h.done,
+      key: h.id, icon: h.kind === 'task' ? <CheckSquare size={16} /> : h.kind === 'note' ? <FileText size={16} /> : h.kind === 'email' ? <Mail size={16} /> : h.kind === 'event' ? <CalendarDays size={16} /> : h.kind === 'topic' ? <GraduationCap size={16} /> : h.kind === 'news' ? <Newspaper size={16} /> : h.kind === 'content' ? <Clapperboard size={16} /> : h.kind === 'space' ? <LayoutGrid size={16} /> : <UserRound size={16} />, title: h.title, sub: h.snippet, done: h.done,
       go: () => openRecord(ui, h.kind, h.id)
     })),
     ...(parsed ? [

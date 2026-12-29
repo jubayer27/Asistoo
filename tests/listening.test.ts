@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { VoicePrefs } from '@shared/assistant'
-import { afterName, bareWords, calledBy, enough, likeness, makePrint, phones, wakeWords } from '@shared/wake'
+import { nameIn } from '@shared/sounds'
+import { afterName, bareWords, calledBy, enough, likeness, makePrint, overWords, phones, wakeWords } from '@shared/wake'
 import { keepsScreenOn } from '../src/main/services/computer'
 import { Ear } from '../src/main/services/ear'
 
@@ -48,6 +49,10 @@ describe('the name alone', () => {
   it.each([['Maya, open my calendar.', 'Open my calendar.'], ['Maya give me this', 'Give me this'], ['Maia, open this one', 'Open this one'], ['Mya open WhatsApp', 'Open WhatsApp'], ['Hey Maya, what is next?', 'What is next?'], ['Maya.', ''], ['That is done. Maya, open Spotify', 'Open Spotify'], ['মায়া, ক্যালেন্ডার খোলো', 'ক্যালেন্ডার খোলো']])('%s', (s, want) => expect(calledBy(s, 'Maya')).toBe(want))
   it.each(['I told Maya about the form', 'Maya is coming tomorrow', "Maya's brother called", 'Maybe I will go', 'Make a list', 'My order arrived', 'Open my calendar', ''])('not meant: %s', (s) => expect(calledBy(s, 'Maya')).toBeNull())
   it('works for a long name', () => { expect(calledBy('Assist two, plan my day', 'Asistoo')).toBe('Plan my day'); expect(calledBy('Assistants need help', 'Asistoo')).toBeNull() })
-  it('is listened for next to the one with Hey', () => expect(bareWords(wakeWords('Maya', 'mˈIə'))).toBe('M AY1 AH0 :1.5 #0.2 @NAME\nM AY1 Y AH0 :1.5 #0.2 @NAME\nM AY1 AH1 :1.5 #0.2 @NAME\nM AY1 Y AH1 :1.5 #0.2 @NAME\n'))
+  it('is listened for in every way it may be said', () => { const l = bareWords(wakeWords('Maya', 'mˈIə')).split('\n'); for (const w of ['M AY1 AH0', 'M AY1 Y AH0', 'M AY1 ER0', 'm ǎ y a']) expect(l).toContain(`${w} :1.5 #0.1 @NAME`); expect(l.length).toBeLessThan(700) })
+  it('learns how one person says it', () => { const l = bareWords(wakeWords('Beta', 'bˈAɾə'), ['w èi zh ě']); expect(l.startsWith('w èi zh ě :1.5 #0.1 @NAME\n')).toBe(true); expect(l).toContain('B IY1 T AH0 :'); expect(nameIn('HH IY1 B IY1 T AA1 W AH1 T'.split(' '), 'B EY1 T AH0'.split(' '))).toBe('B IY1 T AA1'); expect(nameIn('h ēi b ī zh ǎng'.split(' '), 'B EY1 T AH0'.split(' '))).toBe('b ī zh ǎng'); expect(nameIn(['S', 'K', 'UW1', 'L'], 'B EY1 T AH0'.split(' '))).toBeNull() })
+  it('needs "Hey" while it speaks itself', () => { const l = overWords(wakeWords('Beta', 'bˈAɾə')).trim().split('\n'); expect(l.every((x) => x.startsWith('HH EY1 ') && x.endsWith('@WAKE'))).toBe(true); expect(l.length).toBeGreaterThan(10) })
+  it.each([['Beta. Beta.', 'Beta', ''], ['Be too.', 'Beta', ''], ['বেটা, ক্যালেন্ডার খোলো', 'Beta', 'ক্যালেন্ডার খোলো'], ['হেই বেটা', 'Beta', ''], ['बेटा, कैलेंडर खोलो', 'Beta', 'कैलेंडर खोलो'], ['Maya, please.', 'Maya', '']])('%s', (said, name, rest) => expect(calledBy(said, name)).toBe(rest))
+  it.each([['Better call the bank before lunch', 'Beta'], ['But I had butter', 'Beta'], ['আমার ভাই আজ আসবে', 'Beta'], ['তুমি কোথায় যাচ্ছ', 'Maya'], ['That is a better idea', 'Beta']])('not meant: %s', (said, name) => expect(calledBy(said, name)).toBeNull())
 })
 it('takes the name off when it was misheard', () => { expect(afterName('Pei assistu, remind me to send the visa form', 'Asistoo')).toBe('Remind me to send the visa form'); expect(afterName('Hey assist two, what is next?', 'Asistoo')).toBe('What is next?'); expect(afterName('Please send the form to Nadia', 'Asistoo')).toBe('Please send the form to Nadia') })

@@ -1,8 +1,11 @@
 Asistoo is a voice assistant that runs on your own computer.
 
-**Fixed in 0.17.1**
-- When one part of a request could not be done, such as opening an app you do not have, the other parts could be done twice
-- A reply written by the AI could end with your name twice
+**New in 0.19**
+- Say what you want to keep track of, such as "a course tracking page with three folders and a calendar", and it is built for you
+
+**New in 0.18**
+- It hears its name far more reliably, also a name you choose yourself
+- It understands the way people speak, with pauses and corrections, and talks more like a person
 
 | Your computer | File |
 |---|---|

@@ -1,9 +1,9 @@
 // Listens for speech, for the wake word and for whose voice it is. It runs in its own process, so that a problem in it can never stop the app.
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { KeywordSpotter, SpeakerEmbeddingExtractor, Vad } from 'sherpa-onnx-node'
+import { KeywordSpotter, OnlineRecognizer, SpeakerEmbeddingExtractor, Vad } from 'sherpa-onnx-node'
 
-interface Job { id: number; dir: string; do: 'piece' | 'print' | 'forget'; stream?: string; pcm?: ArrayBuffer; words?: string }
+interface Job { id: number; dir: string; do: 'piece' | 'print' | 'sounds' | 'forget'; stream?: string; pcm?: ArrayBuffer; words?: string }
 const port = process.parentPort, RATE = 16_000, SHIFT = 1360
 /** Every microphone that is open has its own memory of what came before. */
 const ears = new Map<string, { vad: Vad; kws: ReturnType<KeywordSpotter['createStream']> | null; /** The same again, a little shifted, while somebody speaks. */ also: ReturnType<KeywordSpotter['createStream']> | null; words: string; still: number; /** The word that was heard last, and how much sound ago. */ hit: { word: string; ago: number }; /** How much was heard since somebody began to speak. */ run: number; last: Float32Array[] }>()
@@ -51,11 +51,18 @@ function piece(job: Job) {
     }
     ear.hit.ago += s.length
     // Both readings hear the same word, but not always in the same piece.
-    for (const word of heard) { if (word === ear.hit.word && ear.hit.ago < RATE * 0.6) continue; ear.hit = { word, ago: 0 }; if (word === 'WAKE') woke = true; else if (word === 'NAME') bare = ear.run < RATE * 1.7; else stop = word }
+    for (const word of heard) { if (word === ear.hit.word && ear.hit.ago < RATE * 0.6) continue; ear.hit = { word, ago: 0 }; if (word === 'WAKE') woke = true; else if (word === 'NAME') bare = ear.run < RATE * 2.5 || /* A film or a fan that never pauses */ ear.run > RATE * 8; else stop = word }
   }
   ear.last.push(s)
   while (ear.last.reduce((n, p) => n + p.length, 0) > RATE * 0.65) ear.last.shift()
   return { speech: on, woke, bare: bare && !woke, stop }
+}
+/** The sounds of a short recording as the same model hears them, to learn how somebody says the name. */
+function sounds(job: Job) {
+  const at = (f: string) => join(job.dir, f), r = new OnlineRecognizer({ featConfig: { sampleRate: RATE, featureDim: 80 }, modelConfig: { transducer: { encoder: at('wake-encoder.onnx'), decoder: at('wake-decoder.onnx'), joiner: at('wake-joiner.onnx') }, tokens: at('wake-tokens.txt'), numThreads: 1, provider: 'cpu' }, decodingMethod: 'modified_beam_search', maxActivePaths: 8 }), st = r.createStream()
+  st.acceptWaveform({ sampleRate: RATE, samples: samples(job.pcm!) }); st.acceptWaveform({ sampleRate: RATE, samples: new Float32Array(RATE) })
+  while (r.isReady(st)) r.decode(st)
+  return { sounds: r.getResult(st).tokens ?? [] }
 }
 /** What makes a voice different from others, as a row of numbers. The sound cannot be made again from it. */
 function print(job: Job) {
@@ -69,6 +76,6 @@ function print(job: Job) {
 port.on('message', ({ data: job }: { data: Job }) => {
   try {
     if (job.do === 'forget') ears.delete(job.stream!)
-    port.postMessage({ id: job.id, ...(job.do === 'piece' ? piece(job) : job.do === 'print' ? print(job) : {}) })
+    port.postMessage({ id: job.id, ...(job.do === 'piece' ? piece(job) : job.do === 'print' ? print(job) : job.do === 'sounds' ? sounds(job) : {}) })
   } catch (e) { spotters.clear(); ears.clear(); port.postMessage({ id: job.id, error: e instanceof Error ? e.message : String(e) }) }
 })

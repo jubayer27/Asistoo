@@ -1,3 +1,4 @@
+import { core } from './spoken'
 import type { Command } from './assistant'
 import { fileWish, textWish } from './files'
 import { hand } from './hands'
@@ -208,11 +209,7 @@ export const NICK: Record<string, string[]> = { 'vs code': ['Visual Studio Code'
 const BANGLA_NAMES: [RegExp, string][] = [[/ক্রোম/, 'Chrome'], [/ইউটিউব/, 'YouTube'], [/(?:হোয়াটস|হোয়াটস|ওয়াটস)\s?(?:অ্যাপ|এপ|আপ|্যাপ)/, 'WhatsApp'], [/ফেসবুক/, 'Facebook'], [/জিমেইল/, 'Gmail'], [/ক্যালেন্ডার/, 'Calendar'], [/স্পটিফাই/, 'Spotify'], [/সাফারি/, 'Safari'], [/ই-?মেইল/, 'Email'], [/টেলিগ্রাম/, 'Telegram'], [/ক্যামেরা/, 'camera'], [/সেটিংস?/, 'Settings'], [/টাস্ক/, 'Tasks'], [/নোট/, 'Notes'], [/লিংকডইন/, 'LinkedIn'], [/ক্যাপকাট/, 'CapCut']]
 
 /** Takes off the polite words around a request. */
-export const request = (raw: string) => {
-  let s = raw.trim().replace(/[.!?।]+$/, ''), before = ''
-  while (s !== before) { before = s; s = s.replace(/^(?:hey|ok|okay|please|asistoo|kindly|just|alright|well|so|u+m+|u+h+m*|e+r+m*|hmm+|hey there|yeah so|(?:can|could|would|will) (?:you|u)(?: please)?|i(?:'d| would)? (?:want|like|need) you to|go ahead and|is it possible to|i want to (?=open|see the))[,\s]+/i, '').replace(/[,\s]+(?:please|for me|right now|thanks|thank you|if you can)$/i, '').trim() }
-  return s
-}
+export const request = core
 const cmd = (tool: string, args: Record<string, unknown>): Command => ({ tool, args })
 /** Everyday requests. The dates of alarms are read by the app, which knows what day it is. */
 export function everyday(s: string): Command | null {

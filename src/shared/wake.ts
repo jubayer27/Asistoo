@@ -1,4 +1,5 @@
 import { distance } from './assistant'
+import { waysToSay } from './sounds'
 
 /** Names that were tried out. Any other name can be typed. */
 export const WAKE_NAMES = ['Asistoo', 'Buddy', 'Robin']
@@ -29,14 +30,34 @@ export function wakeWords(name: string, sounds: string): string {
   if (/^asistoo$/i.test(name)) for (const w of ['AH0 S AY1 S T UW0', 'AA1 S IH0 S T UW1', 'AE1 S IH0 S T UW1', 'AH0 S IH1 S T UW2']) ways.add(w)
   return [...ways].map((w) => `HH EY1 ${w} :1.5 #0.2 @WAKE\n`).join('')
 }
-/** The name alone, without "Hey". It is easier to mistake, so it has to fit better, and it only counts at the beginning of a sentence. */
-export const bareWords = (hey: string) => [...new Set([...hey.matchAll(/^HH EY1 (.+) :1\.5 #0\.2 @WAKE$/gm)].flatMap(([, w]) => [w!, w!.replace(/((?:AY|IY|EY|OY)\d) (?=[A-Z]+\d)/g, '$1 Y ')]))].map((w) => `${w} :1.5 #0.2 @NAME\n`).join('')
+const usual = (hey: string) => [...hey.matchAll(/^HH EY1 (.+) :1\.5 #0\.2 @WAKE$/gm)].map(([, w]) => w!)
+/** The name alone, with or without "Hey", in every way it may be said. learned: how this user says it. It is easy to mistake, so the words are checked before anything happens, and it only counts at the beginning of a sentence. */
+export const bareWords = (hey: string, learned: string[] = []) => [...new Set([...learned, ...usual(hey).flatMap((w) => [w, w.replace(/((?:AY|IY|EY|OY)\d) (?=[A-Z]+\d)/g, '$1 Y ')]), ...waysToSay((usual(hey)[0] ?? '').split(' ').filter(Boolean))])].filter(Boolean).map((w) => `${w} :1.5 #0.1 @NAME\n`).join('')
+/** "Hey" and the name while it speaks itself. Its own voice may come back through the microphone, so "Hey" has to be there. */
+export const overWords = (hey: string, learned: string[] = []) => [...new Set([...usual(hey), ...learned, ...waysToSay((usual(hey)[0] ?? '').split(' ').filter(Boolean)).filter((w) => /^[A-Z\d ]+$/.test(w))])].filter(Boolean).map((w) => `HH EY1 ${w} :1.5 #0.2 @WAKE\n`).join('')
+/** Told to the speech recognition, which otherwise writes an unknown name as something else: "Beta" became "be cool" and "Vita". */
+export const callHint = (name: string) => `Hey ${name}, thanks. ${name}, please.`
+// The consonants of a name, however it is written: Beta, Bita, বেটা and बेटा are all "bt".
+const BONES: [RegExp, string][] = [[/[bpvwfবভপফববबभपफव]/g, 'b'], [/[tdjটঠডঢতথদধজঝचछजझटठडढतथदधচছ]/g, 't'], [/[szcসশষसशष]/g, 's'], [/[kgqxকখগঘकखगघ]/g, 'k'], [/[lrলরलर]/g, 'l'], [/[mমम]/g, 'm'], [/[nনণঙংनणङं]/g, 'n'], [/[yযय]/g, 'y'], [/[hহह]/g, 'h']]
+const bones = (s: string) => { let t = s.normalize('NFD').replace(/[\u09BC\u093C]/g, '').toLowerCase().replace(/ch|sh|th|dh|ph|bh|gh|kh/g, (x) => ({ ch: 't', sh: 's', th: 't', dh: 't', ph: 'b', bh: 'b', gh: 'k', kh: 'k' })[x]!); for (const [r, c] of BONES) t = t.replace(r, c); return t.replace(/[^btsklmnyh]/g, '').replace(/(.)\1+/g, '$1') }
+/** In silence the speech recognition may repeat what it was told: "Maya, please." Only names are left then, and nothing was asked. */
+const echo = (rest: string, name: string) => {
+  // Its own "Yes?" can come back through the microphone.
+  const t = rest.replace(/^(?:yes\?|i(?:'|’| a)m (?:here|listening)[.,!]?)\s*/i, '')
+  return t.toLowerCase().replaceAll(name.toLowerCase(), ' ').replace(/\b(?:hey|yes|thanks|please)\b/g, ' ').replace(/[^\p{L}\p{N}]+/gu, '') ? t : ''
+}
 /** What was asked after the name alone: "Maya, open my calendar". Null when the name was not said to begin with, '' when nothing else was. */
 export function calledBy(text: string, name: string): string | null {
   const words = text.trim().split(/\s+/).filter(Boolean), want = letters(name), parts = name.trim().split(/\s+/).length
   if (!words.length) return null
-  // In another alphabet the name cannot be compared. It was heard in the sound.
-  if (!/[a-z]/i.test(words[0]!) && /\p{L}/u.test(words[0]!)) return words.slice(/^(?:হেই|হে|এই)$/.test(words[0]!) ? 2 : 1).join(' ')
+  if (!/[a-z]/i.test(words[0]!) && /\p{L}/u.test(words[0]!)) {
+    const from = /^(?:হেই|হে|এই|হাই|ও|हे|हेय|अरे)[,!।]?$/.test(words[0]!) ? 1 : 0
+    // Bangla and Hindi can be compared by their consonants. In other alphabets it was heard in the sound.
+    if (/[\u0900-\u09FF]/.test(words[0]!) && ![1, 2].some((n) => bones(words.slice(from, from + n).join('')) === bones(name))) return null
+    return words.slice(from + parts).join(' ')
+  }
+  // Nothing but the name was said, and written a little differently: "Be too."
+  if (words.length <= parts + 2 && bones(name).length > 1 && !/^(?:but|bit|bad|but it|by the)\b/i.test(text) && bones(text.replace(/^(?:hey|hi|he|ok|okay)[, ]+/i, '')) === bones(name)) return ''
   const near = (said: string) => { const d = said.length > 1 && said[0] === want[0] ? distance(said, want) : 99; return d <= (want.length < 4 ? 0 : want.length < 6 ? 1 : 2) ? d : 99 }
   for (let i = 0; i < Math.min(8, words.length); i++) {
     // Only at the beginning, or after the end of another sentence.
@@ -45,7 +66,7 @@ export function calledBy(text: string, name: string): string | null {
     if (d === 99) continue
     // "Maya's brother" and "Maya is here" speak about somebody.
     if (/['’]s[.,]?$/.test(words[i + n - 1]!) || /^(?:is|was|has|had|said|says|will|and|or|who|went|came|told|does|did|doesn'?t|didn'?t|wants|likes|lives|works|called|sent)$/i.test(words[i + parts] ?? '')) return null
-    const rest = words.slice(i + n).join(' ')
+    const rest = echo(words.slice(i + n).join(' '), name)
     return rest.charAt(0).toUpperCase() + rest.slice(1)
   }
   return null
@@ -65,7 +86,7 @@ export function afterName(text: string, name: string): string {
     const said = letters(words.slice(0, n).join(' ')), d = Math.min(distance(said, full), distance(said, letters(name)) + 0.5)
     if (d < best.d || (d === best.d && best.at)) best = { at: n, d }
   }
-  const rest = words.slice(best.at).join(' ')
+  const rest = echo(words.slice(best.at).join(' '), name)
   return rest.charAt(0).toUpperCase() + rest.slice(1)
 }
 /** Said to end the conversation, and nothing else. */

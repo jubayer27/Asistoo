@@ -37,6 +37,7 @@ Give it any name you like, then talk to it. A small strip in the corner shows th
 - **It asks first.** It never sends, publishes or deletes by itself, and most things can be undone.
 - **Quick.** Common commands are understood by fixed rules, without waiting for an AI.
 - **One place.** Email, calendar, tasks, notes, people, pipelines, content, study, projects and money know about each other.
+- **It builds pages for you.** Say "create a course tracking page with three folders and a calendar" and it is there: folders, lists, boards, tables, goals and more. For anything.
 - **It learns.** Correct it once and it remembers. Teach it routines by telling it the steps.
 - **Bigger AI if you want it.** Connect NVIDIA, Groq, Cerebras or OpenRouter with your own key for general questions. Fixed rules keep email, people, files and money on your computer.
 

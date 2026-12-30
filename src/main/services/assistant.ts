@@ -45,6 +45,8 @@ import type { Study } from './study'
 import { Pages } from './pages'
 import type { Projects } from './projects'
 import type { Spaces } from './spaces'
+import type { Schedule } from './schedule'
+import { ScheduleTalk } from './schedule-talk'
 import type { Finished, Recorder } from './recorder'
 import type { PhoneTasks } from './phone'
 import type { Cue } from '@shared/more'
@@ -66,7 +68,7 @@ export interface Undo { do: string; args: unknown[] }
 export interface Plan { ask: string; said: string; ask_first?: boolean; /** Told before the question. */ before?: string; args?: Args; /** The result holds text by other people. */ outside?: boolean; /** Only tells something, so there is nothing to confirm or undo. */ tell?(): Promise<string>; run(): Promise<{ ref?: Ref; undo?: Undo; go?: Go; note?: string; /** Said instead of the usual sentence. */ say?: string } | void> }
 export interface SavedAct { tool: string; args: Args; text: string; state: Act['state']; ref: Ref | null; undo: Undo | null; /** An idea of the assistant's own. It may be ignored, and the kind is remembered. */ from?: string }
 /** The words for what is happening, while the user waits. */
-const DOING: Record<string, string> = { find: 'Searching your data', details: 'Reading the details', look_at_day: 'Looking at your day', free_time: 'Looking for free time', look_at_board: 'Looking at the pipeline', look_at_email: 'Looking at your emails', find_setting: 'Looking at the settings', ask_web: 'Reading web pages', page: 'Reading the page', space: 'Building your page', draft_reply: 'Writing a reply', files: 'Looking at your files', rewrite_text: 'Rewriting it', plan_day: 'Planning your day' }
+const DOING: Record<string, string> = { find: 'Searching your data', details: 'Reading the details', look_at_day: 'Looking at your day', free_time: 'Looking for free time', look_at_board: 'Looking at the pipeline', look_at_email: 'Looking at your emails', find_setting: 'Looking at the settings', ask_web: 'Reading web pages', page: 'Reading the page', space: 'Building your page', schedule: 'Looking at your schedule', draft_reply: 'Writing a reply', files: 'Looking at your files', rewrite_text: 'Rewriting it', plan_day: 'Planning your day' }
 interface Turn { text: string; heard: string; /** Text to work on that the user did not write, such as what was copied. */ given?: string; free?: boolean; outside: boolean; refs: Ref[]; used: Set<string>; signal: AbortSignal }
 
 export interface Parts {
@@ -76,7 +78,7 @@ export interface Parts {
   money?: Money; timers?: Timers; online?: Online; research?: Research; day?: Day; habits?: Habits; files?: Files; hands?: Hands
   /** A big AI on the internet, for questions that are not private. */
   cloud?: Cloud
-  news?: News; projects?: Projects; spaces?: Spaces; study?: Study; recorder?: Recorder; phoneTasks?: PhoneTasks
+  news?: News; projects?: Projects; spaces?: Spaces; schedule?: Schedule; study?: Study; recorder?: Recorder; phoneTasks?: PhoneTasks
   /** Writes down longer sound, and whether there is a model for it. */
   write?(pcm: ArrayBuffer, language?: string): Promise<{ language: string; cues: Cue[] }>; canWrite?(): boolean
   /** A longer piece of work is ready. */
@@ -96,7 +98,7 @@ const stepShape = z.discriminatedUnion('kind', [
 /** Files that would run commands when opened. The assistant only opens things to look at. */
 const RUNS = /\.(command|sh|zsh|bash|scpt|scptd|applescript|workflow|tool|exe|bat|cmd|ps1|vbs|js|msi|jar|py|rb|pl|pkg|app)$/i
 
-const PAGES: [string, string][] = [['today', 'Today'], ['tasks', 'Tasks'], ['notes', 'Notes'], ['people', 'People'], ['mail', 'Email'], ['mail', 'Inbox'], ['calendar', 'Calendar'], ['content', 'Content'], ['news', 'News'], ['learning', 'Learning'], ['projects', 'Projects'], ['money', 'Money'], ['money', 'Finance'], ['money', 'Finances'], ['money', 'Finance tracker'], ['money', 'Expenses'], ['money', 'Expense tracker'], ['automations', 'Automations'], ['automations', 'Rules'], ['assistant', 'Assistant'], ['settings', 'Settings'], ['morning', 'Plan my day'], ['morning', 'Morning plan'], ['evening', 'Evening review']]
+const PAGES: [string, string][] = [['today', 'Today'], ['tasks', 'Tasks'], ['notes', 'Notes'], ['people', 'People'], ['mail', 'Email'], ['mail', 'Inbox'], ['calendar', 'Calendar'], ['schedule', 'Weekly schedule'], ['schedule', 'Timetable'], ['content', 'Content'], ['news', 'News'], ['learning', 'Learning'], ['projects', 'Projects'], ['money', 'Money'], ['money', 'Finance'], ['money', 'Finances'], ['money', 'Finance tracker'], ['money', 'Expenses'], ['money', 'Expense tracker'], ['automations', 'Automations'], ['automations', 'Rules'], ['assistant', 'Assistant'], ['settings', 'Settings'], ['morning', 'Plan my day'], ['morning', 'Morning plan'], ['evening', 'Evening review']]
 const SITES: Record<string, string> = { YouTube: 'https://www.youtube.com/', 'YouTube Studio': 'https://studio.youtube.com/', Gmail: 'https://mail.google.com/', Google: 'https://www.google.com/', 'Google Drive': 'https://drive.google.com/', 'Google Maps': 'https://www.google.com/maps', Facebook: 'https://www.facebook.com/', LinkedIn: 'https://www.linkedin.com/', Instagram: 'https://www.instagram.com/', 'WhatsApp Web': 'https://web.whatsapp.com/', GitHub: 'https://github.com/', Wikipedia: 'https://www.wikipedia.org/', Canva: 'https://www.canva.com/' }
 const FIND: Record<string, string> = { google: 'https://www.google.com/search?q=', youtube: 'https://www.youtube.com/results?search_query=', linkedin: 'https://www.linkedin.com/search/results/all/?keywords=', maps: 'https://www.google.com/maps/search/', wikipedia: 'https://en.wikipedia.org/w/index.php?search=' }
 /** What is said most often. The speech recognition gets it as an example, or "daily brief" becomes "daily breath". */
@@ -122,6 +124,7 @@ const SOMETIMES: [RegExp, ChatTool][] = [
   [/\b(?:courses?|assignments?|home ?work|course ?work|essays?|exams?|mid-?terms?|revision|flash ?cards?|practice questions?|study notes|grades?|marks?)\b/i, { name: 'study', description: 'Courses of a student. add: a new assignment or exam, not a normal task. due: what is open. when: the date of one. done: it was handed in. grade: a mark that came back. standing: average, and the mark still needed. steps: make a plan with steps for one. cards: practice questions from a file or notes. notes: study notes from a file.', parameters: param({ do: { type: 'string', enum: ['add', 'due', 'when', 'done', 'grade', 'standing', 'steps', 'cards', 'notes'] }, kind: { type: 'string', enum: ['assignment', 'exam'] }, name: 'Words from the title, for when, done, grade and steps', text: 'Only for add: the title', when: 'Only for add and due: the day in the words of the user', course: 'Name of the course', grade: 'Only for grade: the number', from: 'Only for cards and notes: the file or note' }, ['do']) }],
   [/\b(?:news|headlines?)\b/i, { name: 'news', description: 'The news. read: the headlines of today. about: news about one subject.', parameters: param({ do: { type: 'string', enum: ['read', 'about'] }, about: 'The subject, for about' }, ['do']) }],
   [/\b(?:cancel|delete|remove|call off)\b.*\b(?:meeting|call|event|appointment|interview|session)\b/i, { name: 'cancel_event', description: 'Remove a meeting or event from the calendar.', parameters: param({ event: 'Words from its title, or "next"' }, ['event']) }],
+  [/\b(?:class(?:es)?|lectures?|lessons?|tutorials?|teach(?:ing)?|shifts?|time ?table|schedule|rota|roster|office hours?)\b/i, { name: 'schedule', description: 'The weekly schedule of the user: classes they teach or attend, shifts, office hours. add: put something in that comes back every week. day: what is on a day. off: cancel on a day. Not for one meeting.', parameters: param({ do: { type: 'string', enum: ['add', 'day', 'week', 'next', 'off'] }, text: 'Only for add: name, days, times and room exactly as the user said', what: 'Only for off: the name, empty for all', when: 'For day and off: the day as said' }, ['do']) }],
   [/\b(?:my .{0,30}page|trackers?|dashboards?|workspaces?|platform|interface|organi[sz]ers?)\b/i, { name: 'space', description: 'Own pages inside this app that the user describes, such as a course tracker with folders, a calendar and a table. new: build one. part: add a part to one. item: put something on one. read: what is on one. Not for websites.', parameters: param({ do: { type: 'string', enum: ['new', 'part', 'item', 'read'] }, wish: 'For new and part: everything the user wants on it, in their own words', page: 'Name of the page, not for new', text: 'Only for item: what to add, with its day', what: 'Only for read: the name of the page' }, ['do']) }],
   [/\bprojects?\b|\bparts? list\b/i, { name: 'project', description: 'Projects that are built over time: a list of parts, a log of tests and problems, and a report.', parameters: param({ do: { type: 'string', enum: ['new', 'part', 'have', 'need', 'log', 'report', 'status'] }, name: 'Name of the project', text: 'The part, or what happened', kind: { type: 'string', enum: ['test', 'problem', 'progress'] } }, ['do']) }],
   [/\b(?:files?|folders?|pdfs?|photos?|pictures?|images?|screenshots?|downloads?|desktop|trash|bin|essay|invoice|receipt|duplicates?)\b|\bdocuments? folder\b|ফাইল|ফোল্ডার/i, { name: 'files', description: 'Work with files on this computer: find (also by what is in them), move, copy, rename, bin, make a folder, tidy a folder by kind, clean up junk, show the biggest, or rewrite the text of a file into a new copy.', parameters: param({ do: { type: 'string', enum: ['find', 'move', 'copy', 'rename', 'bin', 'reveal', 'folder', 'tidy', 'clean', 'big', 'rewrite'] }, file: 'Name of the file or what it is about', to: 'New name, or the folder', wish: 'How to rewrite it' }, ['do']) }],
@@ -178,7 +181,7 @@ const CLAIM = /\b(i('ve| have)|done|has been|is now|successfully)\b.*\b(added|cr
 /** Tells what was done, and asks about the rest. */
 const sayActs = (acts: SavedAct[]) => { const done = acts.filter((a) => a.state !== 'waiting').map((a) => a.text), waiting = acts.filter((a) => a.state === 'waiting').map((a) => a.text); return [...(done.length ? [`${done.join('. ')}${/[.!?]$/.test(done.at(-1)!) ? '' : '.'}`] : []), ...(waiting.length ? [`Shall I do this? ${waiting.join('. ')}`] : [])].join(' ') }
 /** Whether what is about to be saved comes from the user's own sentence. Text by other people can then not have caused it. */
-const OWN = new Set(['remember', 'add_task', 'add_tasks', 'add_note', 'add_idea', 'add_event', 'finish_task', 'move_task', 'move_event', 'move_person', 'add_person', 'log_contact', 'list_item', 'change_setting', 'change_list', 'space'])
+const OWN = new Set(['schedule', 'remember', 'add_task', 'add_tasks', 'add_note', 'add_idea', 'add_event', 'finish_task', 'move_task', 'move_event', 'move_person', 'add_person', 'log_contact', 'list_item', 'change_setting', 'change_list', 'space'])
 /** These can do no harm whatever caused them, or ask by themselves where it matters, so they never wait for a yes. */
 const FREE = new Set(['open', 'timer', 'weather', 'currency', 'city_time', 'music', 'computer', 'volume', 'screen_off', 'plan_day', 'run_routine', 'file', 'window', 'ask_web', 'research'])
 /** The user asked for exactly this change of something that is already there. */
@@ -407,6 +410,10 @@ export class Assistant {
       return e.currency === r.currency && e.day >= r.from && n > e.cents && free('idea_sum', 0) ? { kind: 'idea_sum', say: `That makes ${sayMoney(n, r.currency)} ${e.kind === 'in' ? 'earned' : 'spent'} this month.` } : null
     }
     if (a.tool === 'add_task' && a.ref?.kind === 'task' && free('idea_when', 0.5)) { const t = open.find((x) => x.id === a.ref!.id); return t && !t.dueDate ? { kind: 'idea_when', say: 'Shall I put it down for tomorrow, so that it does not get lost?', tool: 'move_task', args: { task: t.title, when: 'tomorrow' } } : null }
+    if (a.tool === 'schedule' && a.args.do === 'add' && !/\?$/.test(a.text) && p.day && !p.day.briefingAt() && free('idea_morning', 12)) {
+      const first = p.schedule?.list().map((x) => x.from).sort()[0] ?? '09:00', n = Math.min(8 * 60 + 30, Math.max(6 * 60, Math.floor((Number(first.slice(0, 2)) * 60 + Number(first.slice(3)) - 75) / 30) * 30)), t = `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`
+      return { kind: 'idea_morning', say: `Shall I tell you every morning at ${timeLabel(t)} what is on that day?`, tool: 'change_setting', args: { setting: 'spoken briefing', value: t } }
+    }
     if (a.tool === 'finish_task' && free('idea_next', 0.1)) { const t = due[0]; return t ? { kind: 'idea_next', say: `Next would be "${cut(t.title, 70)}". Do you want to start on it now?`, ...(p.habits ? { tool: 'start_task', args: { task: t.title } } : {}) } : { kind: 'idea_next', say: 'Nothing else is due today. Enjoy the rest of it!' } }
     if (a.tool === 'add_event' && a.ref?.kind === 'event' && free('idea_prepare')) {
       const e = p.calStore.get?.(a.ref.id) ?? p.calStore.list(today, addDays(today, 60)).find((x) => x.id === a.ref!.id), day = e ? toDay(new Date(e.start)) : ''
@@ -463,7 +470,7 @@ Do not send the user to a website or a search, and do not say that you cannot gi
       this.changed()
       const turn: Turn = { text: said, heard: [...past.filter((r) => r.role === 'user').slice(-2).map((r) => r.text), said].join('\n'), outside: false, refs: [], used: new Set(), signal: job.signal }
       const c = this.read(said), open = last?.role === 'assistant' ? (JSON.parse(last.acts) as SavedAct[]) : []
-      this.pages.over()
+      this.pages.over(); this.weekly.over()
       if (!this.asking()) {
         const r = await this.learner.take(said, c, last, !!this.work.active()) ?? await this.work.take(said, c)
         if (r) { this.along = null; return { message: this.add('assistant', r.text, { ...r, acts: r.acts ?? [] }), go: r.go ?? null, full: !!r.full, more: !!this.work.active() } }
@@ -485,7 +492,7 @@ Do not send the user to a website or a search, and do not say that you cannot gi
       }
       // "Remind me to call Rahim at 4 and open the calendar": done at once when every part is clear by itself.
       // What is to be typed can hold an "and" of its own.
-      const typing = typeof c === 'object' && (c?.tool === 'type_text' || (c?.tool === 'hands' && c.args.do === 'type')), todo = typing || (typeof c === 'object' && (c?.tool === 'money_add' || c?.tool === 'space')) ? [] : pieces(said), found = typing || (typeof c === 'object' && c?.tool === 'space') ? null : split(said, this.now()), parts = found && found.length >= todo.length ? found : null
+      const typing = typeof c === 'object' && (c?.tool === 'type_text' || (c?.tool === 'hands' && c.args.do === 'type')), todo = typing || (typeof c === 'object' && (c?.tool === 'money_add' || c?.tool === 'space' || (c?.tool === 'schedule' && c.args.do === 'add'))) ? [] : pieces(said), found = typing || (typeof c === 'object' && (c?.tool === 'space' || (c?.tool === 'schedule' && c.args.do === 'add'))) ? null : split(said, this.now()), parts = found && found.length >= todo.length ? found : null
       if (parts) {
         const plans = await Promise.all(parts.map(async (x) => ({ x, plan: await this.plan(x.tool, x.args, turn).catch(() => null) })))
         if (plans.every((x) => x.plan)) {
@@ -605,8 +612,10 @@ Do not send the user to a website or a search, and do not say that you cannot gi
       const l = named(on[1]!, this.p.crm.listPeople().filter((x) => x.cards.length), (x) => x.name), c = l.length === 1 ? l[0]!.cards.filter((x) => x.kind === 'open') : [], line = c.length === 1 ? this.p.crm.listPipelines().find((x) => x.id === c[0]!.pipelineId) : null, next = line?.stages[line.stages.findIndex((x) => x.name === c[0]!.stageName) + 1]
       if (next) return { tool: 'move_person', args: { person: l[0]!.name, stage: next.name } }
     }
-    return this.pages.read(said) ?? quick(said, this.now())
+    return this.weekly.read(said) ?? this.pages.read(said) ?? quick(said, this.now())
   }
+  private week: ScheduleTalk | undefined
+  private get weekly() { return (this.week ??= new ScheduleTalk(this.p, { now: () => this.now(), signal: () => this.working?.signal ?? new AbortController().signal, tell: (f) => this.tell(f) })) }
   private ownPages: Pages | undefined
   private get pages() { return (this.ownPages ??= new Pages(this.p, { one: (l, label, what) => this.one(l, label, what), now: () => this.now(), signal: () => this.working?.signal ?? new AbortController().signal, tell: (f) => this.tell(f) })) }
   /** A page built from words that were typed on the screen for it. */
@@ -686,7 +695,7 @@ Do not send the user to a website or a search, and do not say that you cannot gi
   }
   /** A day that leaves no air. */
   private heavy(): string {
-    const d = this.today(), timed = this.p.calStore.list(d, d).filter((e) => !e.allDay && e.myStatus !== 'declined'), hours = timed.reduce((n, e) => n + (Date.parse(e.end) - Date.parse(e.start)) / 3_600_000, 0), gaps = timed.map((e) => [Date.parse(e.start), Date.parse(e.end)] as const).sort((a, b) => a[0] - b[0])
+    const d = this.today(), timed = this.p.calStore.list(d, d).filter((e) => !e.allDay && e.slot !== 'work' && e.slot !== 'shift' && e.myStatus !== 'declined'), hours = timed.reduce((n, e) => n + (Date.parse(e.end) - Date.parse(e.start)) / 3_600_000, 0), gaps = timed.map((e) => [Date.parse(e.start), Date.parse(e.end)] as const).sort((a, b) => a[0] - b[0])
     let run = 0, long = 0
     for (let i = 1; i < gaps.length; i++) { run = gaps[i]![0] - gaps[i - 1]![1] < 10 * 60_000 ? run + 1 : 0; long = Math.max(long, run) }
     return hours >= 6 || timed.length >= 6 ? `That is a full day, with ${Math.round(hours)} hours of appointments. Keep one evening hour free.` : long >= 2 ? `${long + 1} appointments follow each other without a break. Maybe move one.` : ''
@@ -848,8 +857,8 @@ Pipelines and their stages: ${lines.join('; ') || 'none'}.${routines.length ? `\
     const some = (n: number, one: string) => `${n === 1 ? (/^[aeiou]/.test(one) ? 'an' : 'one') : n <= 9 ? ['no', '', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][n] : n} ${one}${n === 1 ? '' : 's'}`.replace(/^an event/, 'one event')
     const all = (l: string[], max: number) => { const x = l.slice(0, max), more = l.length - x.length; return more ? `${x.join(', ')} and ${more} more` : x.length > 1 ? `${x.slice(0, -1).join(', ')} and ${x.at(-1)}` : x[0] ?? '' }
     const title = (t: string) => cut(t.replace(/[.!?]+$/, ''), 80)
-    const day = (d: string) => {
-      const events = this.p.calStore.list(d, d).filter((e) => e.myStatus !== 'declined' && (d !== today || e.allDay || Date.parse(e.end) > now.getTime())), tasks = this.p.store.listTasks('open').filter((t) => t.dueDate === d)
+    const day = (d: string, own = true) => {
+      const events = this.p.calStore.list(d, d).filter((e) => e.myStatus !== 'declined' && (own || !e.slot) && (d !== today || e.allDay || Date.parse(e.end) > now.getTime())), tasks = this.p.store.listTasks('open').filter((t) => t.dueDate === d)
       sources.push(...events.map((e): Ref => ({ kind: 'event', id: e.id, title: e.title })), ...tasks.map((t): Ref => ({ kind: 'task', id: t.id, title: t.title })))
       return { events, tasks, text: [events.length && `${all(events.map((e) => `${title(e.title)}${e.allDay ? ', all day' : ` at ${timeLabel(toTime(new Date(e.start)))}`}`), 4)}`, tasks.length && `${tasks.length === 1 ? 'The task is' : 'The tasks are'}: ${all(tasks.map((t) => `${title(t.title)}${t.dueTime ? ` at ${timeLabel(t.dueTime)}` : ''}`), 4)}`].filter(Boolean).map((x) => `${x}.`).join(' ') }
     }
@@ -872,7 +881,7 @@ Pipelines and their stages: ${lines.join('; ') || 'none'}.${routines.length ? `\
       return done(events.length || tasks.length ? `In the next seven days you have ${[events.length && some(events.length, 'event'), tasks.length && some(tasks.length, 'task')].filter(Boolean).join(' and ')}.${late ? ` ${late === 1 ? 'One is' : `${late} are`} already late.` : ''}${events.length ? ` ${all(events.map((e) => `${title(e.title)} ${this.day(toDay(new Date(e.start)), e.allDay ? null : toTime(new Date(e.start)))}`), 3)}.` : ''}${tasks.length ? ` ${tasks.length === 1 ? 'The task is' : 'The first tasks are'} ${all(tasks.slice(0, 3).map((t) => title(t.title)), 3)}.` : ''}` : 'Nothing is planned for the next seven days.')
     }
     if (q.what === 'brief') {
-      const e = this.p.calStore.list(today, toDay(new Date(now.getTime() + 7 * 86_400_000))).filter((x) => !x.allDay && x.myStatus !== 'declined' && Date.parse(x.end) > now.getTime()).sort((a, b) => a.start.localeCompare(b.start))[0], d = e && this.p.calStore.detail(e.id)
+      const e = this.p.calStore.list(today, toDay(new Date(now.getTime() + 7 * 86_400_000))).filter((x) => !x.allDay && !(x.slot && !x.people.length) && x.myStatus !== 'declined' && Date.parse(x.end) > now.getTime()).sort((a, b) => a.start.localeCompare(b.start))[0], d = e && this.p.calStore.detail(e.id)
       if (!e || !d) return done('You have no meetings in the next seven days.')
       sources.push({ kind: 'event', id: e.id, title: e.title })
       const who = d.people.slice(0, 2).map((x) => { const c = x.cards[0]; if (c) sources.push({ kind: 'card', id: c.id, title: x.name }); return `${x.name}${x.organisation ? ` from ${x.organisation}` : ''}${c ? ` is at ${c.stageName}` : ' is in your contacts'}.${c?.missing.length ? ` Still missing: ${all(c.missing, 4)}.` : ''}${x.lastLog ? ` Last contact ${this.day(toDay(new Date(x.lastLog.at)))}: ${cut(x.lastLog.text, 160)}.` : ''}` })
@@ -916,11 +925,13 @@ Pipelines and their stages: ${lines.join('; ') || 'none'}.${routines.length ? `\
       sources.push(...l.map((x) => x.r))
       return done(`${l.length === 1 ? 'One thing needs' : `${some(l.length, 'thing').replace(/^./, (c) => c.toUpperCase())} need`} your attention: ${all(l.map((x) => `${title(x.r.title)}, ${x.why.charAt(0).toLowerCase()}${x.why.slice(1).replace(/[.]$/, '')}`), 3)}.`)
     }
-    const d = q.what === 'up' ? today : readWhen(q.day ?? 'today', now)?.day ?? today, r = day(d), name = this.day(d), overdue = d === today ? late() : []
+    const d = q.what === 'up' ? today : readWhen(q.day ?? 'today', now)?.day ?? today, r = day(d, q.what !== 'rest'), name = this.day(d), overdue = d === today ? late() : []
     const start = q.what === 'up' ? `${hello}. ` : '', has = [r.events.length && some(r.events.length, 'event'), r.tasks.length && some(r.tasks.length, 'task')].filter(Boolean).join(' and ')
     sources.unshift(...overdue)
     const behind = overdue.length ? ` ${overdue.length === 1 ? 'One thing is' : `${some(overdue.length, 'thing').replace(/^./, (c) => c.toUpperCase())} are`} late: ${all(overdue.map((x) => title(x.title)), 2)}.` : ''
     if (q.what === 'up' && now.getHours() < 15 && dayAhead()) return offer(`${start}You have ${has ? `${has} ${name}. ${r.text}` : `nothing planned for ${name}.`}${behind} Shall I plan your day?`, 'Plan my day', 'plan_day')
+    // Told after the classes in the briefing.
+    if (q.what === 'rest') return done(has || behind ? `${has ? `You ${this.weekly.brief() ? 'also ' : ''}have ${has} today. ${r.text}` : ''}${behind}`.trim() : this.weekly.brief() ? '' : 'You have nothing planned for today.')
     return done(`${start}You have ${has ? `${has} ${name}. ${r.text}` : `nothing planned for ${name}.`}${behind}${q.what === 'up' ? `${[this.heavy(), this.birthdays()].filter(Boolean).map((x) => ` ${x}`).join('')} What would you like to do?` : ''}`)
   }
   /** before: what was done for this request already. It is never done twice, however the AI words it. */
@@ -1190,6 +1201,7 @@ Pipelines and their stages: ${lines.join('; ') || 'none'}.${routines.length ? `\
     const p = this.p
     if (Extras.TOOLS.includes(tool)) return this.extras.plan(tool, raw)
     if (Pages.TOOLS.includes(tool)) return this.pages.plan(raw)
+    if (ScheduleTalk.TOOLS.includes(tool)) return this.weekly.plan(raw)
     if (Daily.TOOLS.includes(tool)) return this.daily.plan(tool, raw)
     switch (tool) {
       case 'add_task': {
@@ -1768,14 +1780,15 @@ Pipelines and their stages: ${lines.join('; ') || 'none'}.${routines.length ? `\
   }
   /** What matters now, in an order that can be followed by ear. Each part is a paragraph, so that one can be skipped. */
   private async briefing(): Promise<string> {
-    const now = this.now(), part = (what: 'people' | 'day' | 'goals' | 'urgent') => this.instant({ what, day: 'today' }).text, t = this.p.today(), urgent = t.attention.slice(0, 3).flatMap((a) => { const r = attention(a); return r ? [`${cut(r.title.replace(/[.!?]+$/, ''), 80)}: ${a.reason.charAt(0).toLowerCase()}${a.reason.slice(1)}`] : [] }), sky = await this.sky(), me = this.character().name
+    const now = this.now(), part = (what: 'people' | 'day' | 'rest' | 'goals' | 'urgent') => this.instant({ what, day: 'today' }).text, t = this.p.today(), urgent = t.attention.slice(0, 3).flatMap((a) => { const r = attention(a); return r ? [`${cut(r.title.replace(/[.!?]+$/, ''), 80)}: ${a.reason.charAt(0).toLowerCase()}${a.reason.slice(1)}`] : [] }), sky = await this.sky(), me = this.character().name
     const meet = this.instant({ what: 'brief' }).text, soon = /\btoday\b/.test(meet) ? meet : '', about = this.p.agent.goals().map((g) => g.title)
     // Only news with a reason: an interest, or a goal of the user.
     const because = (n: { why: string[]; title: string; summary: string }) => { const g = about.find((x) => x.split(/\s+/).some((w) => w.length > 4 && `${n.title} ${n.summary}`.toLowerCase().includes(w.toLowerCase()))); return g ? `your goal ${quoted(g)}` : n.why[0] ?? '' }
     const news = (t.news ?? []).map((n) => ({ n, why: because(n) })).filter((x) => x.why).slice(0, 2), top = news.length ? [] : (t.news ?? []).slice(0, 2), post = this.p.mailStore.accounts().length ? this.daily.mailLine() : ''
     const parts: [string, string][] = [
       [`${greeting(now)}${me ? `, ${me}` : ''}. ${urgent.length ? `First, what needs you: ${urgent.join('. ')}.` : 'Nothing is urgent.'}`, part('urgent')],
-      [[part('day'), this.heavy(), this.birthdays()].filter(Boolean).join(' '), [soon, part('goals')].filter(Boolean).join(' ')],
+      [this.weekly.brief(), part('day')],
+      [[part('rest'), this.heavy(), this.birthdays()].filter(Boolean).join(' '), [soon, part('goals')].filter(Boolean).join(' ')],
       [soon && `Your next meeting: ${soon}`, part('day')], [sky, ''],
       [/^Nobody/.test(part('people')) ? '' : `People: ${part('people')}`, 'Open the pipeline to see the whole history of each of them.'],
       [post, 'Say "read my emails" to go through them.'],
@@ -1898,6 +1911,11 @@ Pipelines and their stages: ${lines.join('; ') || 'none'}.${routines.length ? `\
       case 'uncheck': return void p.crm.setCheck(a[0], false)
       case 'unchecks': for (const k of a[0]) p.crm.setCheck(k, false); return
       case 'deleteProject': return p.projects?.remove(a[0])
+      case 'slotsGone': for (const x of a[0]) p.schedule?.remove(x); return
+      case 'slotsBack': for (const x of a[0]) p.schedule?.restore(x); return
+      case 'slotsOn': return p.schedule?.back(a[0])
+      case 'slots': for (const x of a[0]) p.schedule?.save(x); return
+      case 'slotMoved': p.calStore.remove(a[0]); return p.schedule?.back([[a[1], [a[2]]]])
       case 'deleteSpace': return p.spaces?.remove(a[0])
       case 'restoreSpace': return p.spaces?.restore(a[0])
       case 'deletePart': return p.spaces?.removePart(a[0])

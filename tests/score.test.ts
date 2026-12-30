@@ -15,6 +15,7 @@ import { Hands } from '../src/main/services/hands'
 import { Learning } from '../src/main/services/learning'
 import { MailStore } from '../src/main/services/mail-store'
 import { Online } from '../src/main/services/online'
+import { Schedule } from '../src/main/services/schedule'
 import { Spaces } from '../src/main/services/spaces'
 import { Store } from '../src/main/services/store'
 import { Timers } from '../src/main/services/timers'
@@ -51,7 +52,7 @@ it.runIf(process.env.SCORE)('scores the assistant with the real AI', async () =>
   const home = join(dir, 'home'); for (const d of ['', 'Desktop', 'Documents', 'Downloads']) mkdirSync(join(home, d))
   for (const f of ['Documents/scholarship essay.txt', 'Downloads/tuition invoice.pdf', 'Downloads/campus photo.jpg']) writeFileSync(join(home, f), 'Sample text')
   const files = new Files(db, async () => [], home, () => new Date(), false), hands = new Hands({ stop: () => {}, send: async (what, more = {}) => { if (what === 'trusted') return { yes: true }; if (what === 'field') return { role: 'TextArea', writes: true }; if (what === 'list') return { app: 'Mail', items: [{ i: 0, role: 'Button', name: 'Send', x: 1, y: 1, w: 9, h: 9 }] }; if (what !== 'front') did.push(`${what} ${more.text ?? more.key ?? more.how ?? ''}`); return {} } }, { numbers: () => {}, aside: () => {}, sleep: async () => {} })
-  const p: Parts = { files, hands, agent, store, crm, mailStore, calStore, calendar, learning: new Learning(db), spaces: new Spaces(db, store), content, ai, computer, timers, online: new Online('test', { weather: 'http://127.0.0.1:9', money: 'http://127.0.0.1:9' }), mail: {} as Parts['mail'], search: (q) => [...store.search(q), ...calStore.search(q), ...content.search(q)], today: () => ({ attention: [], focus: [], doneToday: [], isEmpty: true }) as unknown as ReturnType<Parts['today']> }
+  const p: Parts = { files, hands, agent, store, crm, mailStore, calStore, calendar, learning: new Learning(db), spaces: new Spaces(db, store), schedule: new Schedule(db, calStore), content, ai, computer, timers, online: new Online('test', { weather: 'http://127.0.0.1:9', money: 'http://127.0.0.1:9' }), mail: {} as Parts['mail'], search: (q) => [...store.search(q), ...calStore.search(q), ...content.search(q)], today: () => ({ attention: [], focus: [], doneToday: [], isEmpty: true }) as unknown as ReturnType<Parts['today']> }
   const a = new Assistant(db, p, () => {}), line = crm.createPipeline('students')
   for (const name of ['Rahim Sample', 'Nadia Sample']) crm.createCard({ pipelineId: line, person: { name } })
   store.createTask({ title: 'Pay the rent' }); store.createTask({ title: 'Send the offer letter' })

@@ -13,6 +13,8 @@ import { askFor } from '@shared/papers'
 import { saveSubtitles, subtitles, writeReport } from './services/extras'
 import { Phone, PhoneTasks, appleReminders } from './services/phone'
 import { Projects } from './services/projects'
+import { sayPlace } from '@shared/schedule'
+import { Schedule } from './services/schedule'
 import { Spaces } from './services/spaces'
 import { material, planned, Study } from './services/study'
 import { Recorder } from './services/recorder'
@@ -220,7 +222,8 @@ const connectData = () => {
   phone?.stop()
   phone = new Phone(vault.db, { store, calStore, ...keepSetting, ...(testing && { address: () => '127.0.0.1', port: 0 }) })
   phoneTasks = new PhoneTasks(vault.db, { store, ...keepSetting }, helper && !testing ? appleReminders(helper) : null)
-  assistant = new Assistant(vault.db, { cloud, news, projects, spaces, study, recorder, phoneTasks, write: (pcm, language) => voice.write(pcm, language), canWrite: () => voice.able, files, hands: hands ?? undefined, habits, research, day, ready: (title, text, ref) => notify(title, text, () => { if (ref.id) goTo({ ref }) }), money, timers, online: new Online(`Asistoo/${app.getVersion()}`, fakeNews ? { weather: fakeNews, money: fakeNews } : SERVICES), agent, store, crm, mailStore, mail, calStore, calendar, learning, content, ai, computer, search: searchAll, today: todayPage, settings: () => settings }, changed, undefined, undefined, (soFar) => { if (talk && !talk.isDestroyed()) talk.webContents.send('answer', soFar) })
+  schedule = new Schedule(vault.db, calStore)
+  assistant = new Assistant(vault.db, { cloud, news, projects, spaces, schedule, study, recorder, phoneTasks, write: (pcm, language) => voice.write(pcm, language), canWrite: () => voice.able, files, hands: hands ?? undefined, habits, research, day, ready: (title, text, ref) => notify(title, text, () => { if (ref.id) goTo({ ref }) }), money, timers, online: new Online(`Asistoo/${app.getVersion()}`, fakeNews ? { weather: fakeNews, money: fakeNews } : SERVICES), agent, store, crm, mailStore, mail, calStore, calendar, learning, content, ai, computer, search: searchAll, today: todayPage, settings: () => settings }, changed, undefined, undefined, (soFar) => { if (talk && !talk.isDestroyed()) talk.webContents.send('answer', soFar) })
   rules = new Automations(vault.db, {
     store, crm, mailStore, mail, calStore, content, assistant, aiReady: async () => !!(await ai.status()).model,
     notify: (title, body, ref) => notify(title, body, () => { if (ref) tell('go', { ref }) })
@@ -239,7 +242,7 @@ const connectData = () => {
   speaker = new Speaker(join(app.getPath('userData'), 'speech', 'kokoro'), () => voice.prefs(), startWorker('speak-worker'), changed)
   ear = new Ear(join(app.getPath('userData'), 'speech', 'listen'), join(app.getPath('userData'), 'speech', 'kokoro'), () => voice.prefs(), { get: (k) => mailStore.setting(k), set: (k, v) => mailStore.setSetting(k, v) }, startWorker('listen-worker'), changed)
 }
-let habits: Habits, files: Files, projects: Projects, spaces: Spaces, study: Study, recorder: Recorder, phone: Phone, phoneTasks: PhoneTasks
+let habits: Habits, files: Files, projects: Projects, schedule: Schedule, spaces: Spaces, study: Study, recorder: Recorder, phone: Phone, phoneTasks: PhoneTasks
 /** The talk window has the microphone, so it also listens to a meeting. The sound of a call comes from the computer itself, where the system allows that. */
 function hearMeeting(on: boolean) {
   if (!on) { if (talk && !talk.isDestroyed()) talk.webContents.send('record', false); return }
@@ -538,6 +541,7 @@ const api: Api = {
   restoreCard: async (id) => crm.restoreCard(id),
   papers: async (id) => crm.papers(id),
   askPapers: async (id) => { const c = crm.getCard(id), l = c?.checks.filter((k) => !k.done).map((k) => k.name) ?? []; if (!c || !l.length) throw new Error('Nothing is missing'); await computer.openUrl(`${crm.contactUrl(c.person.id, 'whatsapp')}?text=${encodeURIComponent(askFor(c.person.name, l))}`) },
+  getSchedule: async () => ({ slots: schedule.list(), off: schedule.daysOff() }), saveSlot: async (id, s) => (id ? schedule.change(id, s) : schedule.add(s)), deleteSlot: async (id) => schedule.remove(id), restoreSlot: async (id) => schedule.restore(id), scheduleOff: async (a, b) => void schedule.off(a, b), scheduleOn: async (d) => schedule.open(d),
   spaces: async () => spaces.list(), getSpace: async (id) => spaces.get(id), openedSpace: async (id) => spaces.opened(id), buildSpace: async (wish) => assistant.buildPage(z.string().trim().min(3, 'Say what you want on the page').max(3000).parse(wish)), saveSpace: async (s) => spaces.save(s), deleteSpace: async (id) => spaces.remove(id), restoreSpace: async (id) => spaces.restore(id),
   saveSpacePart: async (p) => spaces.savePart(p), moveSpacePart: async (id, up) => spaces.movePart(id, up), deleteSpacePart: async (id) => spaces.removePart(id), restoreSpacePart: async (id) => spaces.restorePart(id), saveSpaceGroup: async (g) => spaces.saveGroup(g),
   saveSpaceItem: async (x) => spaces.saveItem(x), deleteSpaceItem: async (id) => spaces.removeItem(id), restoreSpaceItem: async (id) => spaces.restoreItem(id), tickSpaceItem: async (id, day, on) => spaces.tick(id, day, on),
@@ -755,7 +759,7 @@ const api: Api = {
   },
   deleteAll: async () => { recorder.close(); phone.stop(); timers?.stop(); mail.stop(); calendar.stop(); news.stop(); content.stop(); assistant.stop(); rules.stop(); models.cancel(); voice.stop(); speaker.stop(); ear.stop(); vault.wipe(); connectData(); bindTalk() }
 }
-const READS = new Set<string>(['talkSize', 'papers', 'askPapers', 'projects', 'getProject', 'spaces', 'getSpace', 'openedSpace', 'recording', 'recordPiece', 'recordHears', 'phone', 'getBriefing', 'hands', 'handsAllowed', 'attachments', 'openAttachment', 'showAttachment', 'money', 'mailPrefs', 'moneyExport', 'habits', 'learned', 'companion', 'hearSoFar', 'today', 'listTasks', 'getTask', 'tasksForNote', 'listNotes', 'getNote', 'listAreas', 'search', 'info', 'backup', 'exportJson', 'listPipelines', 'listCards', 'getCard', 'tasksForCard', 'listPeople', 'matchPeople', 'contact', 'csvOpen', 'csvExport', 'mailAccounts', 'mailCounts', 'listMail', 'getThread', 'aiDraft', 'saveDraft', 'newDraft', 'pickFiles', 'saveFile', 'mailLabels', 'mailTemplates', 'aiStatus', 'cloud', 'syncMail', 'calendarSetup', 'listEvents', 'getMeeting', 'eventsForPerson', 'suggestSteps', 'freeTimes', 'conflicts', 'getHours', 'syncCalendar', 'cancelGoogle', 'newsSetup', 'addNewsStarters', 'syncNews', 'listNews', 'learning', 'works', 'planWork', 'recallFrom', 'getTopic', 'recallQueue', 'suggestRecall', 'getDay', 'getDayTimes', 'contentSetup', 'listContent', 'getContent', 'listPosts', 'postResults', 'contentFiles', 'showContentFile', 'listSnippets', 'brainstorm', 'writeContent', 'syncChannel', 'listVideos', 'assistant', 'agent', 'stopAssistant', 'automations', 'previewRule', 'setup', 'testNotification', 'openNotificationSettings', 'localAi', 'startOllama', 'downloadModel', 'cancelModel', 'voiceSetup', 'downloadVoice', 'cancelVoice', 'readyToListen', 'hear', 'hearStart', 'earPiece', 'earDone', 'woke', 'isMe', 'quietNow', 'teachVoice', 'downloadEar', 'cancelEar', 'saySentence', 'downloadNatural', 'cancelNatural', 'openTalk', 'closeTalk', 'openRef'])
+const READS = new Set<string>(['talkSize', 'papers', 'askPapers', 'projects', 'getProject', 'getSchedule', 'spaces', 'getSpace', 'openedSpace', 'recording', 'recordPiece', 'recordHears', 'phone', 'getBriefing', 'hands', 'handsAllowed', 'attachments', 'openAttachment', 'showAttachment', 'money', 'mailPrefs', 'moneyExport', 'habits', 'learned', 'companion', 'hearSoFar', 'today', 'listTasks', 'getTask', 'tasksForNote', 'listNotes', 'getNote', 'listAreas', 'search', 'info', 'backup', 'exportJson', 'listPipelines', 'listCards', 'getCard', 'tasksForCard', 'listPeople', 'matchPeople', 'contact', 'csvOpen', 'csvExport', 'mailAccounts', 'mailCounts', 'listMail', 'getThread', 'aiDraft', 'saveDraft', 'newDraft', 'pickFiles', 'saveFile', 'mailLabels', 'mailTemplates', 'aiStatus', 'cloud', 'syncMail', 'calendarSetup', 'listEvents', 'getMeeting', 'eventsForPerson', 'suggestSteps', 'freeTimes', 'conflicts', 'getHours', 'syncCalendar', 'cancelGoogle', 'newsSetup', 'addNewsStarters', 'syncNews', 'listNews', 'learning', 'works', 'planWork', 'recallFrom', 'getTopic', 'recallQueue', 'suggestRecall', 'getDay', 'getDayTimes', 'contentSetup', 'listContent', 'getContent', 'listPosts', 'postResults', 'contentFiles', 'showContentFile', 'listSnippets', 'brainstorm', 'writeContent', 'syncChannel', 'listVideos', 'assistant', 'agent', 'stopAssistant', 'automations', 'previewRule', 'setup', 'testNotification', 'openNotificationSettings', 'localAi', 'startOllama', 'downloadModel', 'cancelModel', 'voiceSetup', 'downloadVoice', 'cancelVoice', 'readyToListen', 'hear', 'hearStart', 'earPiece', 'earDone', 'woke', 'isMe', 'quietNow', 'teachVoice', 'downloadEar', 'cancelEar', 'saySentence', 'downloadNatural', 'cancelNatural', 'openTalk', 'closeTalk', 'openRef'])
 
 function connect() {
   for (const name of API_METHODS) {
@@ -946,7 +950,7 @@ const breaks = new Breaks()
 function tick() {
   const due = store.takeReminders()
   for (const task of due) notify(task.title, `Due ${task.dueDate === toDay(new Date()) ? 'today' : task.dueDate} at ${timeLabel(task.dueTime!)}`, () => tell('open-task', task.id))
-  for (const e of calStore.takeReminders()) notify(e.title, `Starts at ${timeLabel(toTime(new Date(e.start)))}${e.people.length ? ` with ${e.people.map((p) => p.name).join(', ')}` : ''}`, () => tell('open-event', e.id))
+  for (const e of calStore.takeReminders()) if (e.slot !== 'work') notify(e.title, `Starts at ${timeLabel(toTime(new Date(e.start)))}${e.people.length ? ` with ${e.people.map((p) => p.name).join(', ')}` : ''}${e.slot ? sayPlace(e.location) : ''}`, () => tell('open-event', e.id))
   const focus = habits.focusUntil()
   for (const b of agent.takeStarts()) if (!focus) notify(b.title, `Planned for now, until ${timeLabel(b.end)}`, () => (b.taskId ? tell('open-task', b.taskId) : tell('command', 'mail')))
   const slipped = agent.takeSlip()

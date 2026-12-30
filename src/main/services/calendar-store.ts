@@ -185,6 +185,7 @@ export class CalendarStore {
   detach(e: EventInput, occ: string): string {
     return this.tx(() => {
       const fresh = this.putLocal({ ...e, repeat: 'none', repeatUntil: null }, randomUUID(), null)
+      this.run('UPDATE events SET slot = ? WHERE id = ?', this.row(occ).slot, fresh)
       this.skip(occ)
       this.run('UPDATE OR REPLACE event_notes SET event_id = ? WHERE event_id = ?', fresh, occ)
       return fresh
@@ -206,7 +207,7 @@ export class CalendarStore {
       for (const g of raw) { const p = byEmail.get(String(g.email).toLowerCase()); if (p) people.set(p.id, p) }
       const event: CalEvent = {
         id: r.id, calendarId: r.calendar_id, title: r.title, start: r.start, end: r.end, allDay: !!r.all_day, repeat: r.repeat as Repeat, repeatUntil: r.repeat_until, repeats: r.repeat !== 'none' || !!r.series_id,
-        location: r.location, about: r.about, videoUrl: r.video_url, busy: !!r.busy, myStatus: r.my_status as Rsvp | null, color: r.color, editable: !!r.editable && !!r.writable, google: !!r.remote_id,
+        location: r.location, about: r.about, videoUrl: r.video_url, busy: !!r.busy, myStatus: r.my_status as Rsvp | null, color: r.color, editable: !!r.editable && !!r.writable, google: !!r.remote_id, slot: r.slot,
         guests: raw.filter((g) => !g.self).map((g): Guest => ({ email: g.email, name: byEmail.get(String(g.email).toLowerCase())?.name ?? g.displayName ?? g.email, status: g.responseStatus ?? 'needsAction' })), people: [...people.values()]
       }
       if (r.repeat === 'none') return [event]

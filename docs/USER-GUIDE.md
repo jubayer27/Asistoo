@@ -109,7 +109,7 @@ Say "record this meeting" and later "stop recording", or use **Write down this m
 
 ### Morning briefing
 
-"Read my briefing every morning at 8", or Settings, Daily reminders, **Read the briefing aloud**. It waits until you use the computer, up to three hours, and stays quiet in a meeting or while listening is paused. "Turn off the daily briefing" ends it.
+"Read my briefing every morning at 8", or Settings, Daily reminders, **Read the briefing aloud**. It waits until you use the computer, up to three hours, and stays quiet in a meeting or while listening is paused. "Turn off the daily briefing" ends it. With a weekly schedule it begins with your classes or shifts of the day.
 
 ### Missing papers
 
@@ -148,6 +148,24 @@ A page can hold folders, to-do lists, a calendar, a board with steps, tables wit
 **Ask about it:** "What is in the physics folder?", "How is my courses page going?", "Open my courses page".
 
 **Change it:** "Add a table for my costs to this page", "add a folder called Biology", "rename the first folder to Algebra", "remove the calendar from my courses page". Or press "Change this page". Before something with content is removed by voice, you are asked. "Undo" brings it back.
+
+## Your weekly schedule
+
+For everybody whose week comes back: lecturers, students, nurses, anyone who works in shifts. Say "add my weekly schedule" and tell your week in one go:
+
+- "On Monday I teach physics from 9 to 11 in room B12 and maths at 2, on Tuesday a lab from 10 to 1"
+- "I have English class on Monday, Wednesday and Friday at 8 until the end of May"
+- "My shifts are Monday 7 to 3, Wednesday 3 to 11 and Friday 10 pm to 6 am"
+
+If a time is missing, you are asked for it. An hour is used when you do not say how long something takes. You can also write it, or press **Weekly schedule** in the calendar. Everything is in your calendar every week, counts as busy, and you are reminded before it starts.
+
+**Every morning:** after you add your week, Asistoo offers to read you your day each morning: how many classes you have, which ones, when, and in which room. Say yes, or set the time in Weekly schedule.
+
+**Ask:** "What classes do I have today?", "when is my next class?", "where is physics?", "when am I done on Monday?", "which classes do I teach?"
+
+**When something is different:** "Cancel my physics class tomorrow", "no classes next week", "I am on leave from 5 to 12 January", "move my physics class on Monday to 3 pm" (only that time), "move maths to 4 pm every week", "physics is in room D4 now". "Undo" takes it back. "Delete the biology class" removes it for every week, after your yes.
+
+It stays on this computer and is not written to your Google Calendar. Weeks that alternate, such as every second Monday, are not possible yet.
 
 ## Studying
 

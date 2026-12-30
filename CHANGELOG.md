@@ -1,5 +1,14 @@
 # Changes
 
+## 0.20.0
+
+Your weekly schedule, and a morning briefing that knows it.
+
+- **Tell it your week once.** "On Monday I teach physics from 9 to 11 in room B12 and maths at 2, on Tuesday a lab from 10 to 1." For classes, shifts, office hours and anything else that comes back every week. It asks for what is missing
+- **Every morning** it can tell you how many classes you have, which ones, when and in which room, and when you are free in between
+- **Ask and change it by talking.** "When is my next class?", "no classes next week", "move my physics class on Monday to 3 pm", "I am on leave from 5 to 12 January". "Undo" takes it back
+- A new screen, Weekly schedule, in the calendar. Reminders and free times know your schedule, and it all stays on your computer
+
 ## 0.19.0
 
 Your own pages, built from what you say.

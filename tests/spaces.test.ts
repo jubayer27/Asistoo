@@ -117,7 +117,7 @@ describe('everything else people say', () => {
 describe('what is kept', () => {
   it('comes to an app that is already in use without touching what is there', () => {
     const t = store.createTask({ title: 'Old task' }).id; for (const x of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%space%'").all() as { name: string }[]) db.exec(`DROP TRIGGER ${x.name}`)
-    db.exec('DROP TABLE space_items; DROP TABLE space_parts; DROP TABLE spaces'); db.pragma(`user_version = ${(db.pragma('user_version', { simple: true }) as number) - 1}`); db.close(); db = openApp(join(dir, 'a.db'), { raw: Buffer.alloc(32, 1) }); store = new Store(db, clock); s = new Spaces(db, store, clock)
+    db.exec('ALTER TABLE events DROP COLUMN slot; DROP TABLE space_items; DROP TABLE space_parts; DROP TABLE spaces'); db.pragma(`user_version = ${(db.pragma('user_version', { simple: true }) as number) - 2}`); db.close(); db = openApp(join(dir, 'a.db'), { raw: Buffer.alloc(32, 1) }); store = new Store(db, clock); s = new Spaces(db, store, clock)
     expect(store.getTask(t)!.title).toBe('Old task'); s.build({ name: 'Trip', parts: [{ kind: 'notes', name: 'Notes', names: [] }] }); expect(s.list()).toHaveLength(1)
   })
   it('finds things, forgets what is gone, and never leaves tasks behind', () => {

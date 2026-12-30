@@ -73,6 +73,6 @@ export function Meeting({ e }: { e: CalEvent }) {
   const ui = useUi()
   const now = Date.now(), on = !e.allDay && Date.parse(e.start) <= now
   return <div className="agenda"><span className={`reason ${on ? 'now' : ''}`}>{e.allDay ? 'All day' : on ? `Until ${timeLabel(toTime(new Date(e.end)))}` : timeLabel(toTime(new Date(e.start)))}</span>
-    <div className="row"><button className="row-main" onClick={() => ui.openEvent(e.id)}><span className="row-title">{e.title}</span><span className="row-meta">{e.people.map((p) => p.name).join(', ')}</span></button>
+    <div className="row"><button className="row-main" onClick={() => ui.openEvent(e.id)}><span className="row-title">{e.title}</span><span className="row-meta">{e.people.map((p) => p.name).join(', ') || (e.slot ? e.location : '')}</span></button>
       {e.videoUrl && Date.parse(e.start) - now < 15 * 60_000 && <a className="btn small primary" href={e.videoUrl} target="_blank" rel="noreferrer"><Video size={14} />Join</a>}</div></div>
 }

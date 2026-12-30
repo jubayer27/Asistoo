@@ -24,6 +24,7 @@ import { NewPipeline, Setup } from './views/Setup'
 import { MailPage } from './views/MailPage'
 import { MeetingPage } from './views/MeetingPage'
 import { Notes } from './views/Notes'
+import { SchedulePage } from './views/SchedulePage'
 import { Settings } from './views/Settings'
 import { NewSpace, SpacePage } from './views/SpacePage'
 import { Tasks } from './views/Tasks'
@@ -125,7 +126,7 @@ export function App() {
       {setup && !guide && <div className={`app ${mac ? 'mac' : ''}`}>
         <nav className="side" aria-label="Main">
           <div className="find-row"><button className="find" title={`Search or add (${mac ? '⌘K' : 'Ctrl+K'})`} onClick={() => setPalette(true)}><Search size={15} />Search</button><button className="find" aria-label="Talk" title="Talk" onClick={() => ui.run(() => api.openTalk())}><Mic size={16} /></button></div>
-          {NAV.filter(([id]) => !(setup.hidden as string[]).includes(id)).map(([id, label, Icon]) => <button key={id} className="nav" aria-current={view === id || (id === 'calendar' && view === 'event') || (id === 'learning' && view === 'topic') || (id === 'content' && view === 'piece') || (id === 'assistant' && view === 'learned') || (id === 'today' && (view === 'morning' || view === 'evening')) ? 'page' : undefined} onClick={() => ui.go(id)}><Icon size={17} />{label}{id === 'mail' && !!counts?.reply && <small title="Need a reply">{counts.reply}</small>}</button>)}
+          {NAV.filter(([id]) => !(setup.hidden as string[]).includes(id)).map(([id, label, Icon]) => <button key={id} className="nav" aria-current={view === id || (id === 'calendar' && (view === 'event' || view === 'schedule')) || (id === 'learning' && view === 'topic') || (id === 'content' && view === 'piece') || (id === 'assistant' && view === 'learned') || (id === 'today' && (view === 'morning' || view === 'evening')) ? 'page' : undefined} onClick={() => ui.go(id)}><Icon size={17} />{label}{id === 'mail' && !!counts?.reply && <small title="Need a reply">{counts.reply}</small>}</button>)}
           <div className="side-head">My pages<button className="icon" aria-label="Create a page" title="Create a page" onClick={() => ui.go('new-space')}><Plus size={15} /></button></div>
           {spaces?.map((s) => <button key={s.id} className="nav" aria-current={view === 'space' && item.space === s.id ? 'page' : undefined} onClick={() => ui.openSpace(s.id)}><LayoutGrid size={17} /><span>{s.name}</span>{s.open > 0 && <small title="Open, with a date">{s.open}</small>}</button>)}
           {spaces && !spaces.length && <button className="nav" aria-current={view === 'new-space' ? 'page' : undefined} onClick={() => ui.go('new-space')}><Plus size={17} />Describe one</button>}
@@ -144,6 +145,7 @@ export function App() {
           {view === 'people' && <People selected={item.person ?? null} />}
           {view === 'mail' && <MailPage selected={item.email ?? null} compose={item.compose ?? null} />}
           {view === 'calendar' && <CalendarPage />}
+          {view === 'schedule' && <SchedulePage key={visit} />}
           {view === 'event' && item.event && <MeetingPage key={item.event} id={item.event} />}
           {view === 'news' && <NewsPage key={`${visit}${!!item.saved}`} saved={!!item.saved} />}
           {view === 'content' && <ContentPage key={visit} start={tab.current} pick={(t) => { tab.current = t }} />}

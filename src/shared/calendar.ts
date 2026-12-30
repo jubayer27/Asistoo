@@ -14,6 +14,8 @@ export interface CalEvent {
   repeat: Repeat; repeatUntil: string | null; repeats: boolean
   location: string; about: string; videoUrl: string; busy: boolean; myStatus: Rsvp | null
   guests: Guest[]; people: { id: string; name: string }[]; color: string; editable: boolean; google: boolean
+  /** Class, shift and so on, when it belongs to the weekly schedule. */
+  slot: string
 }
 export interface EventInput {
   id?: string; scope?: 'one' | 'all'; calendarId: string; title: string; start: string; end: string; allDay: boolean; repeat: Repeat; repeatUntil: string | null

@@ -114,7 +114,7 @@ export type Command = { tool: string; args: Record<string, unknown> } | 'yes' | 
 const DAY = '(today|tonight|this (?:morning|afternoon|evening)|tomorrow|the day after tomorrow|(?:on |this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day)'
 const MINE = new RegExp(`^(?:so |and )?what(?:'?s| is| are| (do i have|have i got))( on)?(?: (?:my|the))?(?: (schedule|calendar|agenda|plans?|day|tasks?|to-?do(?: list)?|meetings?|events?))?(?: (?:planned|scheduled|due|on|for|like|look like))*(?: ${DAY})?$`, 'i')
 /** Greetings and questions about the own day. The app can answer these itself, at once and without mistakes. */
-export function smallTalk(raw: string): { what: 'said' | 'missed' | 'hello' | 'up' | 'how' | 'thanks' | 'help' | 'time' | 'date' | 'day' | 'urgent' | 'next' | 'now' | 'week' | 'brief' | 'me' | 'goals' | 'did' | 'people'; day?: string } | null {
+export function smallTalk(raw: string): { what: 'said' | 'missed' | 'hello' | 'up' | 'how' | 'thanks' | 'help' | 'time' | 'date' | 'day' | 'rest' | 'urgent' | 'next' | 'now' | 'week' | 'brief' | 'me' | 'goals' | 'did' | 'people'; day?: string } | null {
   const s = raw.trim().replace(/[.!?]+$/g, '').replace(/[,.!?]+\s/g, ' ').replace(/\s+/g, ' ').replace(/’/g, "'")
   const hi = "(?:hi|hello|hey|hiya|good (?:morning|afternoon|evening)|assalamu ?alaikum|salam)(?: there| asistoo| assistant| again)*"
   // "What's up" is often heard as "WhatsApp". After a greeting nobody means the app.

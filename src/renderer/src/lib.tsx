@@ -7,7 +7,7 @@ import type { Area, Bridge, SearchHit } from '@shared/types'
 declare global { interface Window { asistoo: Bridge } }
 export const api = window.asistoo
 
-export type View = 'today' | 'tasks' | 'notes' | 'people' | 'mail' | 'calendar' | 'event' | 'news' | 'learning' | 'money' | 'projects' | 'papers' | 'topic' | 'content' | 'piece' | 'morning' | 'evening' | 'assistant' | 'learned' | 'automations' | 'settings' | 'board' | 'card' | 'setup' | 'space' | 'new-space' | 'new-pipeline' | 'setup-guide'
+export type View = 'today' | 'schedule' | 'tasks' | 'notes' | 'people' | 'mail' | 'calendar' | 'event' | 'news' | 'learning' | 'money' | 'projects' | 'papers' | 'topic' | 'content' | 'piece' | 'morning' | 'evening' | 'assistant' | 'learned' | 'automations' | 'settings' | 'board' | 'card' | 'setup' | 'space' | 'new-space' | 'new-pipeline' | 'setup-guide'
 export interface Toast { text: string; undo?: () => void; bad?: boolean }
 interface Ui {
   areas: Area[]

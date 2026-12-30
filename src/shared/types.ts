@@ -1,3 +1,4 @@
+import type { Slot, SlotInput } from './schedule'
 import type { LogKind as LogKindOfProject, PhoneState, Project, ProjectDetail, RecordState } from './more'
 import type { Papers } from './papers'
 import type { Attachment, AttachTo } from './files'
@@ -151,6 +152,13 @@ export interface Api {
   stopPairing(): Promise<void>
   forgetPhone(id: string): Promise<void>
   setPhoneTasks(on: boolean): Promise<void>
+  /** The weekly schedule, and the days on which all of it was taken out. */
+  getSchedule(): Promise<{ slots: Slot[]; off: string[] }>
+  saveSlot(id: string | null, s: SlotInput): Promise<string[]>
+  deleteSlot(id: string): Promise<void>
+  restoreSlot(id: string): Promise<void>
+  scheduleOff(from: string, to: string): Promise<void>
+  scheduleOn(day: string): Promise<void>
   getBriefing(): Promise<string | null>
   setBriefing(time: string | null): Promise<void>
   /** Who still has to give which papers. */
@@ -438,7 +446,7 @@ export const API_METHODS = [
   'listNotes', 'getNote', 'createNote', 'updateNote', 'deleteNote', 'restoreNote',
   'listAreas', 'saveArea', 'deleteArea', 'search',
   'listPipelines', 'createPipeline', 'updatePipeline', 'deletePipeline', 'restorePipeline', 'saveStage', 'deleteStage', 'saveField', 'deleteField', 'reorder',
-  'spaces', 'getSpace', 'openedSpace', 'buildSpace', 'saveSpace', 'deleteSpace', 'restoreSpace', 'saveSpacePart', 'moveSpacePart', 'deleteSpacePart', 'restoreSpacePart', 'saveSpaceGroup', 'saveSpaceItem', 'deleteSpaceItem', 'restoreSpaceItem', 'tickSpaceItem', 'papers', 'askPapers', 'projects', 'getProject', 'saveProject', 'deleteProject', 'restoreProject', 'savePart', 'deletePart', 'addProjectLog', 'deleteProjectLog', 'projectReport', 'recording', 'startRecording', 'stopRecording', 'recordPiece', 'recordHears', 'makeSubtitles', 'phone', 'setPhonePage', 'pairPhone', 'stopPairing', 'forgetPhone', 'setPhoneTasks', 'getBriefing', 'setBriefing',
+  'getSchedule', 'saveSlot', 'deleteSlot', 'restoreSlot', 'scheduleOff', 'scheduleOn', 'spaces', 'getSpace', 'openedSpace', 'buildSpace', 'saveSpace', 'deleteSpace', 'restoreSpace', 'saveSpacePart', 'moveSpacePart', 'deleteSpacePart', 'restoreSpacePart', 'saveSpaceGroup', 'saveSpaceItem', 'deleteSpaceItem', 'restoreSpaceItem', 'tickSpaceItem', 'papers', 'askPapers', 'projects', 'getProject', 'saveProject', 'deleteProject', 'restoreProject', 'savePart', 'deletePart', 'addProjectLog', 'deleteProjectLog', 'projectReport', 'recording', 'startRecording', 'stopRecording', 'recordPiece', 'recordHears', 'makeSubtitles', 'phone', 'setPhonePage', 'pairPhone', 'stopPairing', 'forgetPhone', 'setPhoneTasks', 'getBriefing', 'setBriefing',
   'listCards', 'getCard', 'createCard', 'moveCard', 'undoMove', 'setValue', 'deleteCard', 'restoreCard', 'addCheck', 'setCheck', 'deleteCheck', 'addLog', 'deleteLog', 'tasksForCard',
   'listPeople', 'matchPeople', 'savePerson', 'deletePerson', 'restorePerson', 'contact', 'setCountryCode', 'csvOpen', 'csvImport', 'csvExport',
   'calendarSetup', 'chooseGoogleClient', 'connectGoogle', 'cancelGoogle', 'disconnectGoogle', 'syncCalendar', 'setCalendar', 'listEvents', 'getMeeting', 'eventsForPerson', 'saveEvent', 'deleteEvent', 'restoreEvent', 'respondEvent', 'saveMeetingNotes',

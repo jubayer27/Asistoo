@@ -1,3 +1,4 @@
+import { isSchedule } from '@shared/schedule'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -7,6 +8,7 @@ import { newSpace } from '@shared/spaces'
 export const requests = readFileSync(join(__dirname, 'requests.txt'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => { const [said, means] = l.split(' => ') as [string, string], ai = means.startsWith('?'), [tools, ...words] = means.replace('?', '').split(' '); return { said, ai, tools: tools!.split('|'), words } })
 /** right: it is what was meant. ai: left to the AI. wrong: something else would happen. */
 function judge(r: (typeof requests)[number], now = new Date(2026, 11, 17, 10, 0)): 'right' | 'ai' | 'wrong' {
+  if (r.tools.includes('schedule')) return isSchedule(r.said) ? 'right' : 'ai'
   if (r.tools.includes('space')) return newSpace(r.said) ? 'right' : 'ai'
   if (newSpace(r.said)) return 'wrong'
   const c = quick(r.said, now)

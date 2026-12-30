@@ -85,9 +85,10 @@ export class Learner {
   /** Says whether this belongs to something that is being learned, taught or corrected. */
   async take(said: string, c: Command | null, last: Row | undefined, rounds: boolean): Promise<Reply | null> {
     const acts = last?.role === 'assistant' ? (JSON.parse(last.acts) as SavedAct[]) : [], cmd = c && typeof c === 'object' ? c : null
-    // An answer to a question of mine
-    const f = this.filling, n = this.naming, o = this.offer, a = this.asked
+    // An answer to a question of mine. "No classes next week" is a request of its own.
+    const own = cmd?.tool === 'schedule', f = this.filling, n = this.naming, o = this.offer, a = this.asked
     this.filling = this.naming = this.offer = this.asked = null
+    if (own) return null
     if (f && this.fresh(f.at)) {
       if (c === 'no' || END.test(said) || NOT.test(said)) return { text: 'OK, I left it.' }
       const v = said.trim().replace(/[.!?]+$/, '').replace(/^(?:it'?s|it is|the \w+ is|(?:his|her|their) \w+ is|from|called|named) /i, '')

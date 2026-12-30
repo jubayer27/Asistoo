@@ -394,7 +394,9 @@ export const MIGRATIONS: string[] = [
     DELETE FROM search_ref WHERE kind = 'space' AND ref = old.id;
     DELETE FROM attachments WHERE kind = 'space' AND ref = old.id;
   END;
-  `
+  `,
+  // What comes back every week, such as classes and shifts: an event with a kind
+  `ALTER TABLE events ADD COLUMN slot TEXT NOT NULL DEFAULT ''`,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

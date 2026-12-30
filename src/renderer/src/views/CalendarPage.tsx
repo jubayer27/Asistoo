@@ -37,6 +37,7 @@ export function CalendarPage() {
           <span><button className="icon" aria-label="Earlier" onClick={() => move(-1)}><ChevronLeft size={17} /></button><button className="icon" aria-label="Later" onClick={() => move(1)}><ChevronRight size={17} /></button></span>
           <div className="seg" role="group" aria-label="View">{(['day', 'week', 'month'] as const).map((m) => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{m[0]!.toUpperCase() + m.slice(1)}</button>)}</div>
           {!!setup?.accounts.length && <button className="icon" aria-label="Check Google Calendar" title="Check Google Calendar" onClick={() => ui.run(() => api.syncCalendar())}><RefreshCw size={16} className={setup.accounts.some((a) => a.state === 'syncing') ? 'spin' : ''} /></button>}
+          <button className="btn small" onClick={() => ui.go('schedule')}>Weekly schedule</button>
           <button className="btn small" onClick={() => ui.schedule({})}>Find a time</button>
           <button className="btn small primary" onClick={() => { const n = new Date(); add(day === today ? new Date(Math.ceil((n.getTime() + 60_000) / 1_800_000) * 1_800_000) : at(day, '09:00')) }}><Plus size={14} />New event</button>
         </div></header>
@@ -97,7 +98,7 @@ function Grid({ days, today, events, due, out, add }: { out: (d: string) => Post
             {open && <i className="cal-open" style={{ top: y(open[0]), height: y(open[1]) - y(open[0]) }} />}
             {lanes(events.filter((e) => !e.allDay && covers(e, d)), d).map(({ e, top, height, lane, of }) => (
               <button key={e.id} className={`${look(e)} ${height < 34 ? 'short' : ''}`} style={{ '--c': e.color, top, height: height - 2, left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 5px)` } as React.CSSProperties} title={`${e.title}, ${clock(e.start)} to ${clock(e.end)}`} onClick={() => ui.openEvent(e.id)}>
-                <b>{e.title}</b>{height > 34 && <small>{clock(e.start)}{e.people[0] ? `, ${e.people[0].name}` : ''}</small>}</button>))}
+                <b>{e.title}</b>{height > 34 && <small>{clock(e.start)}{e.people[0] ? `, ${e.people[0].name}` : e.slot && e.location ? `, ${e.location}` : ''}</small>}</button>))}
             {d === today && <i className="cal-now" style={{ top: (now.getHours() + now.getMinutes() / 60) * HOUR }} />}
           </div>
         })}

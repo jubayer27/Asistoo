@@ -1,5 +1,8 @@
 Asistoo is a voice assistant that runs on your own computer.
 
+**New in 0.20**
+- Tell it your week, such as "on Monday I teach physics from 9 to 11 in room B12", and every morning it tells you which classes or shifts you have, when and where
+
 **New in 0.19**
 - Say what you want to keep track of, such as "a course tracking page with three folders and a calendar", and it is built for you
 

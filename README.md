@@ -29,6 +29,7 @@ Give it any name you like, then talk to it. A small strip in the corner shows th
 | "Remind me to call the bank on Friday and open Spotify" | Does both |
 | "Research the best laptops for students" | Reads web pages and writes a short report with its sources |
 | "Click send", "scroll down", "start typing" | Works in any app, without your hands (Mac) |
+| "I teach physics every Monday from 9 to 11 in room B12" | Keeps your weekly schedule and tells you every morning which classes or shifts you have |
 | "I spent 50 on lunch" | Keeps track of your money |
 
 ## Why another assistant?

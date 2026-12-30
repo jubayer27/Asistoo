@@ -747,7 +747,7 @@ try {
   await page.getByRole('button', { name: /Call Rahim/ }).first().click()
   await shot('8-dark-small')
   await command('calendar')
-  await page.getByRole('button', { name: 'Week' }).click()
+  await page.getByRole('button', { name: 'Week', exact: true }).click()
   await page.locator('.event').first().waitFor()
   await shot('35-calendar-dark')
   await command('news')
